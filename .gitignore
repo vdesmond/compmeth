@@ -1,0 +1,25 @@
+.DS_Store
+.vscode/
+.claude
+.ipynb_checkpoints/
+.venv
+.crush/
+notes/
+
+# LaTeX build artifacts
+**/report/*.aux
+**/report/*.log
+**/report/*.out
+**/report/*.toc
+**/report/*.synctex.gz
+**/report/*.fls
+**/report/*.fdb_latexmk
+*.log
+
+# Compiled binaries
+assignment1/fft
+assignment2/lab2
+assignment2/lab2_mac
+assignment1/src/*.o
+assignment1/src/format/*.o
+assignment2/src/*.o
