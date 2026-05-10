@@ -1,0 +1,295 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[english]{babel}
+\usepackage[margin=1in, headheight=14pt]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{amsmath, amssymb, amsthm, mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xurl}
+\usepackage{seqsplit}
+\definecolor{codebackground}{RGB}{250, 250, 250}
+\definecolor{codegray}{RGB}{128, 128, 128}
+\definecolor{eurecomblue}{RGB}{0, 84, 159}
+\definecolor{lightgray}{RGB}{211, 211, 211}
+\usepackage{listings}
+\lstset{
+  backgroundcolor=\color{codebackground},
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  captionpos=b,
+  commentstyle=\color{codegray},
+  frame=single,
+  keepspaces=true,
+  keywordstyle=\color{eurecomblue},
+  numbers=left,
+  numbersep=5pt,
+  numberstyle=\tiny\color{codegray},
+  rulecolor=\color{lightgray},
+  showspaces=false,
+  showstringspaces=false,
+  showtabs=false,
+  tabsize=2,
+  xleftmargin=1em,
+  xrightmargin=1em,
+  language=C
+}
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=eurecomblue,
+  citecolor=eurecomblue,
+  urlcolor=eurecomblue,
+  pdftitle={Assignment 1: Fixed-point FFT},
+  pdfauthor={Vignesh Mohan}
+}
+\usepackage[most]{tcolorbox}
+\newtcolorbox{tpquestion}[1][]{%
+  colback=white,
+  colframe=eurecomblue,
+  coltitle=white,
+  fonttitle=\bfseries,
+  title=Question #1,
+  arc=0mm,
+  enhanced,
+  attach boxed title to top left={yshift=-2mm, xshift=2mm},
+  boxed title style={colback=eurecomblue, colframe=eurecomblue},
+  breakable,
+  before skip=1em,
+  after skip=1em
+}
+\DeclareRobustCommand{\id}[1]{{\color{eurecomblue}\ttfamily\seqsplit{#1}}}
+\pdfstringdefDisableCommands{\def\id#1{#1}}
+\setlist{nosep}
+\setlength{\parskip}{0.6\baselineskip}
+
+\title{
+  \vspace*{\fill}
+  \includegraphics[width=0.5\textwidth]{EURECOM_logo_L.png}
+  \\[1cm]
+  {\Huge \textbf{Computational Methods}} \\[0.5cm]
+  {\Large \textbf{Assignment 1: Fixed-point FFT}} \\[0.2cm]
+  \vspace*{\fill}
+}
+
+\author{
+  \textbf{Vignesh Mohan} \\
+  \texttt{\small vignesh.mohan@eurecom.fr}
+}
+
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\newpage
+
+\section{Introduction}
+
+In this report, I evaluate three reduced-precision versions of a radix-4 FFT and compare them against a double-precision reference. The formats evaluated are: a 16-bit fixed-point format (Q15), a 25$\times$18-bit fixed-point format (Q24$\times$Q17, modelling Xilinx FPGA DSP slices), and IEEE half-precision floating point (FP16, using ARM v8.2-a hardware instructions). I sweep the input signal level from $-40$\,dB to $+19$\,dB for three signal types: sinusoidal, white Gaussian noise, and 16-QAM. For each input level, I perform an exhaustive search of all valid scaling schedules to report the best achievable signal-to-distortion ratio (SDR) for the fixed-point formats. I present the results for $N = 64$, $256$, and $1024$, followed by a discussion of the findings.
+
+I compiled and executed all code on an Apple M4 (ARMv9.2-a, \texttt{arm64}) with 24\,GB of RAM, using \texttt{clang} with the flag \texttt{-march=armv8.2-a+fp16} to enable hardware FP16 arithmetic via the \texttt{\_Float16} data type.
+
+\section{Analysis}
+
+\begin{tpquestion}[1 -- Fixed-point Arithmetic Routines]
+  Explain precisely the routines for simulation of fixed-point arithmetic.
+\end{tpquestion}
+
+The fixed-point emulation is implemented in \texttt{fft\_utils.c} via four routines.
+
+\textit{Q15 multiplication (\texttt{FIX\_MPY}):} Two Q15 values (16-bit signed, representing $[-1, 1)$ with $2^{15} = 32768$ as the full-scale value) are multiplied.
+The product of two Q15 numbers yields a Q30 result in 32 bits and shifting it right by 15 maps it back to Q15:
+\begin{lstlisting}
+int16_t FIX_MPY(int16_t x, int16_t y) {
+    return (int16_t)(((int32_t)x * (int32_t)y) >> 15);
+}
+\end{lstlisting}
+
+\textit{Q24$\times$Q17 multiplication (\texttt{FIX\_MPY25by18}):} This models the 25$\times$18 DSP multiplier found in Xilinx FPGAs. The data is stored in Q24 format (25-bit signed, full-scale $2^{24}$) and twiddle factors in Q17 (18-bit signed, full-scale $2^{17}-1$). The product is computed in 64 bits and shifted right by 17 to yield a Q24 result:
+\begin{lstlisting}
+int32_t FIX_MPY25by18(int32_t x, int32_t y) {
+    return (int32_t)(((int64_t)x * (int64_t)y) >> 17);
+}
+\end{lstlisting}
+
+\textit{Saturated addition:} Both formats use saturated addition to prevent wraparound on overflow, which would cause catastrophic distortion. \texttt{SAT\_ADD16} clamps the result to $[-32768, 32767]$; \texttt{SAT\_ADD25} clamps to $[-(2^{24}), 2^{24}-1]$.
+Both methods perform the addition in a wider type to detect overflow before clamping:
+\begin{lstlisting}
+int16_t SAT_ADD16(int16_t x, int16_t y) {
+    if ((int32_t)x + (int32_t)y > 32767)  return 32767;
+    if ((int32_t)x + (int32_t)y < -32768) return -32768;
+    return (x + y);
+}
+\end{lstlisting}
+
+\begin{tpquestion}[2 -- Twiddle Factor Quantization]
+  Explain the choice for the twiddle factor quantization. How else could this have been done?
+\end{tpquestion}
+
+The twiddle factors $W_N^n = e^{-j2\pi n/N}$ are computed on the fly via trigonometric functions and quantized to the full-scale range of each format.
+
+For Q15, the twiddle factors are scaled to 32767 (i.e.\ $2^{15}-1$):
+\begin{lstlisting}
+W->r = (short)(32767.0 * cos(stuff * 2.0 * PI / (double)N));
+W->i = (short)(-32767.0 * sin(stuff * 2.0 * PI / (double)N));
+\end{lstlisting}
+
+For Q17, they are scaled to $2^{17}-1 = 131071$:
+\begin{lstlisting}
+W->r = (int)(((1 << 17) - 1) * cos(stuff * 2.0 * PI / (double)N));
+W->i = (int)((1 - (1 << 17)) * sin(stuff * 2.0 * PI / (double)N));
+\end{lstlisting}
+
+In both cases, the twiddle factors are quantized to full scale because $|\cos(\theta)| \leq 1$ and $|\sin(\theta)| \leq 1$, so the maximum representable value maps exactly to the maximum of the trigonometric functions. This maximizes the effective precision of the twiddle factors.
+
+Several alternatives exist. A precomputed lookup table could store a single period of the sinewave (e.g.\ 4096 entries for the largest FFT) and index into it, trading memory for speed while keeping the same precision. Since the sine function has quarter-wave symmetry ($\cos(\theta) = \sin(\pi/2 - \theta)$), only $N/4$ entries are actually needed, reducing the table size by $4\times$ at the cost of index arithmetic. Another option is the CORDIC algorithm, which computes twiddle factors iteratively using only shifts and additions. This is attractive in hardware but slower in software.
+
+\begin{tpquestion}[3 -- Distortion Metric]
+  Explain the distortion test.
+\end{tpquestion}
+
+The distortion metric is the signal-to-distortion ratio (SDR), computed as:
+\begin{equation}
+  \mathrm{SDR} = 10 \log_{10}\!\left(\frac{\sum_{n=0}^{N-1}|X_{n,\mathrm{ref}}|^2}{\sum_{n=0}^{N-1}|X_{n,\mathrm{ref}} - X_{n,\mathrm{test}}|^2}\right)
+\end{equation}
+where $X_{n,\mathrm{ref}}$ is the double-precision FFT output and $X_{n,\mathrm{test}}$ is the output from the format under test, both normalized by $\sqrt{N}$.
+
+For each input level, I generate the signal once, compute the double-precision reference FFT (\texttt{radix4} $\to$ scale by $1/\sqrt{N}$ $\to$ bit-reverse reorder), and evaluate the FP16 SDR directly since it requires no scheduling decisions. For Q15 and Q24$\times$Q17, I perform an exhaustive search over all valid scaling schedules, retaining the optimal SDR. A scaling schedule is a vector $[s_0, s_1, \ldots, s_K]$ of right-shift bits applied at the input of each butterfly stage, with the constraint $\sum s_i = \frac{1}{2}\log_2 N$ so the net scaling is $1/\sqrt{N}$; the final element $s_K$ is applied at the output during bit-reverse reordering.
+
+Three signal types are evaluated. A single cosine at $0.1\,f_s$ (sinusoidal) concentrates all energy in one bin, presenting the worst case for overflow. Complex i.i.d.\ Gaussian noise (white noise) spreads energy uniformly. Random 16-QAM symbols on all subcarriers (16-QAM) model an OFDM transmitter output with high PAPR, presenting a challenge for fixed-point representations.
+
+\begin{tpquestion}[4 -- Dynamic Range Analysis]
+  Determine the dynamic range of the algorithm in both fixed-point configurations by varying the input signal strength. Plot input signal strength versus signal-to-distortion ratio.
+\end{tpquestion}
+
+Figures~\ref{fig:sin64}--\ref{fig:qam1024} show the SDR as a function of input signal level for all configurations.
+
+\subsection{General behaviour}
+
+All fixed-point formats exhibit two distinct regions. In the linear region, Q15 rises at $\sim$1\,dB/dB as the absolute quantization noise is fixed while the signal grows; Q24$\times$Q17 is approximately flat since twiddle-factor noise dominates (see Section~\ref{sec:sin}). In the saturation region, the SDR drops sharply once the signal amplitude exceeds the representable range even with the \textit{best} scaling schedule.
+The onset of saturation depends on the signal type (its peak-to-average ratio) and the FFT size (more stages means more potential for overflow accumulation).
+
+For sinusoidal and white noise inputs, the FP16 curve is flat at $\sim$61--65\,dB across the entire input range. For 16-QAM, the FP16 SDR varies across input levels most likely due to the random constellation realization used at each point; see Section~\ref{sec:qam} and the discussion in Question~5.
+
+\subsection{Sinusoidal input}\label{sec:sin}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_64_test0_Sinusoid.png}
+  \caption{SDR vs.\ input level -- $N=64$, sinusoidal input.}
+  \label{fig:sin64}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_256_test0_Sinusoid.png}
+  \caption{SDR vs.\ input level -- $N=256$, sinusoidal input.}
+  \label{fig:sin256}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_1024_test0_Sinusoid.png}
+  \caption{SDR vs.\ input level -- $N=1024$, sinusoidal input.}
+  \label{fig:sin1024}
+\end{figure}
+
+In the linear region, Q15 rises at $\sim$1\,dB/dB as signal level increases (quantization noise is fixed in absolute terms), while Q24$\times$Q17 and FP16 are both flat. Q24$\times$Q17 is around $\sim$88--90\,dB and FP16 is at $\sim$63\,dB. For $N=64$ and $N=256$, Q15 climbs to meet FP16 just before the cliff; at $N=1024$ the cliff arrives early enough that Q15 peaks at only $\sim$55\,dB.
+
+This behavior can be explained as follows: Q15 rises because its data-path quantization noise is absolute. Q24$\times$Q17 is flat because multiplicative noise from the Q17 twiddle factors dominates the data-path error, yielding input independence. FP16 is flat due to the relative quantization error of its mantissa.
+
+Both fixed-point formats saturate at the same input level. The onset of saturation is governed by the scaling schedule ($\frac{1}{2}\log_2 N$ total shift) rather than the word width. The saturation point shifts earlier by $\sim$6--7\,dB per $4\times$ increase in $N$ ($-11$\,dB at $N=64$, $-18$\,dB at $N=256$, $-24$\,dB at $N=1024$). Beyond saturation, Q24$\times$Q17 degrades more gradually than Q15.
+
+\subsection{White noise input}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_64_test1_White_Noise.png}
+  \caption{SDR vs.\ input level -- $N=64$, white Gaussian noise.}
+  \label{fig:wn64}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_256_test1_White_Noise.png}
+  \caption{SDR vs.\ input level -- $N=256$, white Gaussian noise.}
+  \label{fig:wn256}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_1024_test1_White_Noise.png}
+  \caption{SDR vs.\ input level -- $N=1024$, white Gaussian noise.}
+  \label{fig:wn1024}
+\end{figure}
+
+The linear-region behaviour here is the same as for the sinusoidal case (see Section~\ref{sec:sin}).
+The main difference is that the saturation cliff shifts to much higher input levels (around $-9$ to $-11$\,dB across all $N$).
+This is attributed to the fact that energy is spread across all bins, reducing instantaneous peaks at each butterfly stage. The cliff barely shifts with $N$, unlike the sinusoidal case, since the per-stage overflow driven by concentrated energy is no longer the dominant factor.
+
+Q15 overshoots FP16 before the cliff for smaller sizes (peaking at $\sim$70\,dB for $N=64$, well above FP16's $\sim$65\,dB), converging to FP16 at $N=1024$. Unlike the sinusoidal case, Q24$\times$Q17 saturates $\sim$1\,dB later than Q15 as the wider word provides a small amount of extra headroom for spread-spectrum signals and degrades far more gradually after the cliff, retaining $\sim$20--35\,dB SDR when Q15 is already near zero.
+
+\subsection{16-QAM input}\label{sec:qam}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_64_test2_16-QAM.png}
+  \caption{SDR vs.\ input level -- $N=64$, 16-QAM.}
+  \label{fig:qam64}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_256_test2_16-QAM.png}
+  \caption{SDR vs.\ input level -- $N=256$, 16-QAM.}
+  \label{fig:qam256}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/fft_1024_test2_16-QAM.png}
+  \caption{SDR vs.\ input level -- $N=1024$, 16-QAM.}
+  \label{fig:qam1024}
+\end{figure}
+
+I observe high variance in the 16-QAM plots because each data point utilizes a different random constellation realization with a varying PAPR, causing all three curves to oscillate. FP16 oscillates between $\sim$68--103\,dB across the entire input range without a saturation cliff. The fixed-point formats follow the same linear-region behaviour as the sinusoidal case (Section~\ref{sec:sin}), though the variance obscures the precise slope and flat regions. The saturation cliff occurs earlier than for white noise (around $-18$\,dB for $N=64$, $-24$\,dB for $N=256$, and $-30$\,dB for $N=1024$) because the OFDM time-domain signal has higher PAPR than white Gaussian noise, causing intermediate peaks to hit the scaling limit at lower average input levels. The cliff shifts earlier with $N$, consistent with the sinusoidal case, though the variance introduces uncertainty in precise dynamic range measurements. After the cliff, Q15 collapses to $\sim$0\,dB immediately while Q24$\times$Q17 degrades more gradually, consistent with the other signal types.
+
+\subsection{Summary}
+
+\begin{table}[H]
+  \centering
+  \caption{Summary of peak SDR and usable dynamic range}
+  \small
+  \begin{tabular}{llccc}
+    \toprule
+    \textbf{Format} & \textbf{Metric} & \textbf{Sinusoid} & \textbf{White Noise} & \textbf{16-QAM} \\
+    \midrule
+    Q15 & Peak SDR & $\sim$55--70\,dB & $\sim$65--70\,dB & $\sim$65--100\,dB \\
+    & Dyn.\ range ($N\!=\!1024$) & $\sim$16\,dB & $\sim$30\,dB & $\sim$10\,dB \\
+    \midrule
+    Q24$\times$Q17 & Peak SDR & $\sim$85--91\,dB & $\sim$86--91\,dB & $\sim$90--115\,dB \\
+    & Dyn.\ range ($N\!=\!1024$) & $\sim$16\,dB & $\sim$34\,dB & $\sim$10\,dB \\
+    \midrule
+    FP16 & SDR & $\sim$60--67\,dB & $\sim$61--65\,dB & $\sim$68--100\,dB \\
+    & Dyn.\ range & unlimited & unlimited & unlimited \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+I find that fixed-point formats exhibit a finite dynamic range that shrinks with increasing FFT size and varies by signal type. In contrast, FP16 provides a constant, albeit modest, SDR regardless of operating conditions. For concentrated-energy signals (sinusoid, 16-QAM), the saturation point is identical for both fixed-point formats, as it is determined by the scaling schedule rather than the word width. The wider Q24$\times$Q17 format primarily improves the quantization noise floor. For spread-spectrum signals (white noise), Q24$\times$Q17 also slightly extends the dynamic range. For applications requiring wide dynamic range (e.g.\ receivers with variable signal levels), FP16 or Q24$\times$Q17 are strongly preferred. Q15 is only suitable for small FFT sizes with well-controlled input signal levels.
+
+\begin{tpquestion}[5 -- FP16 Distortion]
+  Evaluate the average distortion using FP16 arithmetic compared to double. Does it depend on the input signal level and type of signal, or is it basically independent?
+\end{tpquestion}
+
+As I have seen throughout the dynamic range plots, the FP16 SDR is essentially independent of input level and signal type for deterministic and stationary signals, remaining at $\sim$60--67\,dB across the full input range. This stability arises directly from floating-point's relative precision: with a 10-bit mantissa, the quantization error scales with the signal amplitude, maintaining a constant SDR. Conversely, in fixed-point representations, the quantization step is absolute, making the SDR entirely dependent on the utilized dynamic range. The 16-QAM case is an exception where the FP16 curve shows variance; however, as discussed in Section~\ref{sec:qam}, this results from the random PAPR of each constellation realization rather than an intrinsic dependence on input level.
+
+\end{document}
