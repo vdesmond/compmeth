@@ -1,0 +1,1141 @@
+
+lab2.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <componentwise_multiply_real_scalar>:
+objdump: Warning: source file /home/jovyan/compmeth/assignment2/lab2.c is more recent than object file
+// ============================================================
+
+// True scalar — prevent auto-vectorization so we get a fair baseline
+__attribute__((optimize("no-tree-vectorize")))
+void componentwise_multiply_real_scalar(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+   0:	f3 0f 1e fa          	endbr64
+    for (int i = 0; i < N; i++)
+   4:	44 0f b7 c9          	movzwl %cx,%r9d
+   8:	66 85 c9             	test   %cx,%cx
+   b:	74 20                	je     2d <componentwise_multiply_real_scalar+0x2d>
+   d:	31 c0                	xor    %eax,%eax
+   f:	90                   	nop
+    {
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+  10:	0f bf 0c 47          	movswl (%rdi,%rax,2),%ecx
+  14:	44 0f bf 04 46       	movswl (%rsi,%rax,2),%r8d
+  19:	41 0f af c8          	imul   %r8d,%ecx
+  1d:	c1 f9 0f             	sar    $0xf,%ecx
+  20:	66 89 0c 42          	mov    %cx,(%rdx,%rax,2)
+    for (int i = 0; i < N; i++)
+  24:	48 83 c0 01          	add    $0x1,%rax
+  28:	41 39 c1             	cmp    %eax,%r9d
+  2b:	7f e3                	jg     10 <componentwise_multiply_real_scalar+0x10>
+    }
+}
+  2d:	c3                   	ret
+  2e:	66 90                	xchg   %ax,%ax
+
+0000000000000030 <componentwise_multiply_real_scalar_round>:
+__attribute__((optimize("no-tree-vectorize")))
+void componentwise_multiply_real_scalar_round(int16_t *x,
+                                              int16_t *y,
+                                              int16_t *z,
+                                              uint16_t N)
+{
+  30:	f3 0f 1e fa          	endbr64
+    for (uint16_t i = 0; i < N; i++) {
+  34:	66 85 c9             	test   %cx,%cx
+  37:	74 31                	je     6a <componentwise_multiply_real_scalar_round+0x3a>
+  39:	0f b7 c9             	movzwl %cx,%ecx
+  3c:	4c 8d 0c 09          	lea    (%rcx,%rcx,1),%r9
+  40:	31 c9                	xor    %ecx,%ecx
+  42:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+        z[i] = (int16_t)((((int32_t)x[i] * y[i]) + 0x4000) >> 15);
+  48:	0f bf 04 0f          	movswl (%rdi,%rcx,1),%eax
+  4c:	44 0f bf 04 0e       	movswl (%rsi,%rcx,1),%r8d
+  51:	41 0f af c0          	imul   %r8d,%eax
+  55:	05 00 40 00 00       	add    $0x4000,%eax
+  5a:	c1 f8 0f             	sar    $0xf,%eax
+  5d:	66 89 04 0a          	mov    %ax,(%rdx,%rcx,1)
+    for (uint16_t i = 0; i < N; i++) {
+  61:	48 83 c1 02          	add    $0x2,%rcx
+  65:	49 39 c9             	cmp    %rcx,%r9
+  68:	75 de                	jne    48 <componentwise_multiply_real_scalar_round+0x18>
+    }
+}
+  6a:	c3                   	ret
+  6b:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+
+0000000000000070 <componentwise_multiply_real_scalar_autovec>:
+
+// Scalar but LET the compiler auto-vectorize — to see what -Ofast generates
+void componentwise_multiply_real_scalar_autovec(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+  70:	f3 0f 1e fa          	endbr64
+  74:	49 89 f8             	mov    %rdi,%r8
+  77:	48 89 f7             	mov    %rsi,%rdi
+  7a:	48 89 d6             	mov    %rdx,%rsi
+  7d:	89 ca                	mov    %ecx,%edx
+    for (int i = 0; i < N; i++)
+  7f:	0f b7 c9             	movzwl %cx,%ecx
+  82:	66 85 d2             	test   %dx,%dx
+  85:	0f 84 98 03 00 00    	je     423 <componentwise_multiply_real_scalar_autovec+0x3b3>
+  8b:	8d 41 ff             	lea    -0x1(%rcx),%eax
+  8e:	41 89 ca             	mov    %ecx,%r10d
+  91:	83 f8 0e             	cmp    $0xe,%eax
+  94:	0f 86 56 03 00 00    	jbe    3f0 <componentwise_multiply_real_scalar_autovec+0x380>
+  9a:	4c 8d 5f 02          	lea    0x2(%rdi),%r11
+  9e:	49 89 f1             	mov    %rsi,%r9
+  a1:	4d 29 d9             	sub    %r11,%r9
+  a4:	49 83 f9 3c          	cmp    $0x3c,%r9
+  a8:	0f 86 42 03 00 00    	jbe    3f0 <componentwise_multiply_real_scalar_autovec+0x380>
+  ae:	4d 8d 58 02          	lea    0x2(%r8),%r11
+  b2:	49 89 f1             	mov    %rsi,%r9
+  b5:	4d 29 d9             	sub    %r11,%r9
+  b8:	49 83 f9 3c          	cmp    $0x3c,%r9
+  bc:	0f 86 2e 03 00 00    	jbe    3f0 <componentwise_multiply_real_scalar_autovec+0x380>
+  c2:	83 f8 1e             	cmp    $0x1e,%eax
+  c5:	0f 86 59 03 00 00    	jbe    424 <componentwise_multiply_real_scalar_autovec+0x3b4>
+  cb:	62 f1 fd 48 6f 1d 00 	vmovdqa64 0x0(%rip),%zmm3        # d5 <componentwise_multiply_real_scalar_autovec+0x65>
+  d2:	00 00 00 
+  d5:	41 89 c9             	mov    %ecx,%r9d
+  d8:	31 c0                	xor    %eax,%eax
+  da:	41 c1 e9 05          	shr    $0x5,%r9d
+  de:	49 c1 e1 06          	shl    $0x6,%r9
+  e2:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+    {
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+  e8:	62 f2 7d 48 23 04 07 	vpmovsxwd (%rdi,%rax,1),%zmm0
+  ef:	62 d2 7d 48 23 0c 00 	vpmovsxwd (%r8,%rax,1),%zmm1
+  f6:	62 d1 ff 48 6f 34 00 	vmovdqu16 (%r8,%rax,1),%zmm6
+  fd:	62 f1 ff 48 6f 3c 07 	vmovdqu16 (%rdi,%rax,1),%zmm7
+ 104:	62 f2 75 48 40 c8    	vpmulld %zmm0,%zmm1,%zmm1
+ 10a:	62 f3 fd 48 3b fa 01 	vextracti64x4 $0x1,%zmm7,%ymm2
+ 111:	62 f3 fd 48 3b f0 01 	vextracti64x4 $0x1,%zmm6,%ymm0
+ 118:	62 f2 7d 48 23 c0    	vpmovsxwd %ymm0,%zmm0
+ 11e:	62 f2 7d 48 23 d2    	vpmovsxwd %ymm2,%zmm2
+ 124:	62 f2 7d 48 40 c2    	vpmulld %zmm2,%zmm0,%zmm0
+ 12a:	62 f1 75 48 72 e1 0f 	vpsrad $0xf,%zmm1,%zmm1
+ 131:	62 f1 7d 48 72 e0 0f 	vpsrad $0xf,%zmm0,%zmm0
+ 138:	62 f2 e5 48 7d c8    	vpermt2w %zmm0,%zmm3,%zmm1
+ 13e:	62 f1 ff 48 7f 0c 06 	vmovdqu16 %zmm1,(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 145:	48 83 c0 40          	add    $0x40,%rax
+ 149:	49 39 c1             	cmp    %rax,%r9
+ 14c:	75 9a                	jne    e8 <componentwise_multiply_real_scalar_autovec+0x78>
+ 14e:	41 89 c9             	mov    %ecx,%r9d
+ 151:	41 83 e1 e0          	and    $0xffffffe0,%r9d
+ 155:	83 e2 1f             	and    $0x1f,%edx
+ 158:	45 89 cb             	mov    %r9d,%r11d
+ 15b:	0f 84 bf 02 00 00    	je     420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+ 161:	41 89 ca             	mov    %ecx,%r10d
+ 164:	45 29 ca             	sub    %r9d,%r10d
+ 167:	41 8d 42 ff          	lea    -0x1(%r10),%eax
+ 16b:	83 f8 0e             	cmp    $0xe,%eax
+ 16e:	76 6c                	jbe    1dc <componentwise_multiply_real_scalar_autovec+0x16c>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 170:	62 91 ff 28 6f 24 48 	vmovdqu16 (%r8,%r9,2),%ymm4
+ 177:	c4 a1 5d e5 04 4f    	vpmulhw (%rdi,%r9,2),%ymm4,%ymm0
+ 17d:	c4 a1 5d d5 14 4f    	vpmullw (%rdi,%r9,2),%ymm4,%ymm2
+ 183:	c5 ed 61 c8          	vpunpcklwd %ymm0,%ymm2,%ymm1
+ 187:	c5 ed 69 d0          	vpunpckhwd %ymm0,%ymm2,%ymm2
+ 18b:	b8 ff ff 00 00       	mov    $0xffff,%eax
+ 190:	c4 e3 75 46 c2 20    	vperm2i128 $0x20,%ymm2,%ymm1,%ymm0
+ 196:	c4 e3 75 46 ca 31    	vperm2i128 $0x31,%ymm2,%ymm1,%ymm1
+ 19c:	c5 ed 72 e1 0f       	vpsrad $0xf,%ymm1,%ymm2
+ 1a1:	c5 fd 72 e0 0f       	vpsrad $0xf,%ymm0,%ymm0
+ 1a6:	c5 f9 6e c8          	vmovd  %eax,%xmm1
+ 1aa:	44 89 d0             	mov    %r10d,%eax
+ 1ad:	c4 e2 7d 58 c9       	vpbroadcastd %xmm1,%ymm1
+ 1b2:	83 e0 f0             	and    $0xfffffff0,%eax
+ 1b5:	c5 f5 db c0          	vpand  %ymm0,%ymm1,%ymm0
+ 1b9:	c5 f5 db ca          	vpand  %ymm2,%ymm1,%ymm1
+ 1bd:	41 01 c3             	add    %eax,%r11d
+ 1c0:	41 83 e2 0f          	and    $0xf,%r10d
+ 1c4:	c4 e2 7d 2b c1       	vpackusdw %ymm1,%ymm0,%ymm0
+ 1c9:	c4 e3 fd 00 c0 d8    	vpermq $0xd8,%ymm0,%ymm0
+ 1cf:	62 b1 ff 28 7f 04 4e 	vmovdqu16 %ymm0,(%rsi,%r9,2)
+    for (int i = 0; i < N; i++)
+ 1d6:	0f 84 44 02 00 00    	je     420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 1dc:	49 63 d3             	movslq %r11d,%rdx
+ 1df:	45 0f bf 0c 50       	movswl (%r8,%rdx,2),%r9d
+ 1e4:	44 0f bf 14 57       	movswl (%rdi,%rdx,2),%r10d
+ 1e9:	48 8d 04 12          	lea    (%rdx,%rdx,1),%rax
+ 1ed:	45 0f af ca          	imul   %r10d,%r9d
+ 1f1:	41 c1 f9 0f          	sar    $0xf,%r9d
+ 1f5:	66 44 89 0c 56       	mov    %r9w,(%rsi,%rdx,2)
+    for (int i = 0; i < N; i++)
+ 1fa:	41 8d 53 01          	lea    0x1(%r11),%edx
+ 1fe:	39 d1                	cmp    %edx,%ecx
+ 200:	0f 8e 1a 02 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 206:	41 0f bf 54 00 02    	movswl 0x2(%r8,%rax,1),%edx
+ 20c:	44 0f bf 4c 07 02    	movswl 0x2(%rdi,%rax,1),%r9d
+ 212:	41 0f af d1          	imul   %r9d,%edx
+ 216:	c1 fa 0f             	sar    $0xf,%edx
+ 219:	66 89 54 06 02       	mov    %dx,0x2(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 21e:	41 8d 53 02          	lea    0x2(%r11),%edx
+ 222:	39 d1                	cmp    %edx,%ecx
+ 224:	0f 8e f6 01 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 22a:	41 0f bf 54 00 04    	movswl 0x4(%r8,%rax,1),%edx
+ 230:	44 0f bf 4c 07 04    	movswl 0x4(%rdi,%rax,1),%r9d
+ 236:	41 0f af d1          	imul   %r9d,%edx
+ 23a:	c1 fa 0f             	sar    $0xf,%edx
+ 23d:	66 89 54 06 04       	mov    %dx,0x4(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 242:	41 8d 53 03          	lea    0x3(%r11),%edx
+ 246:	39 d1                	cmp    %edx,%ecx
+ 248:	0f 8e d2 01 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 24e:	41 0f bf 54 00 06    	movswl 0x6(%r8,%rax,1),%edx
+ 254:	44 0f bf 4c 07 06    	movswl 0x6(%rdi,%rax,1),%r9d
+ 25a:	41 0f af d1          	imul   %r9d,%edx
+ 25e:	c1 fa 0f             	sar    $0xf,%edx
+ 261:	66 89 54 06 06       	mov    %dx,0x6(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 266:	41 8d 53 04          	lea    0x4(%r11),%edx
+ 26a:	39 d1                	cmp    %edx,%ecx
+ 26c:	0f 8e ae 01 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 272:	41 0f bf 54 00 08    	movswl 0x8(%r8,%rax,1),%edx
+ 278:	44 0f bf 4c 07 08    	movswl 0x8(%rdi,%rax,1),%r9d
+ 27e:	41 0f af d1          	imul   %r9d,%edx
+ 282:	c1 fa 0f             	sar    $0xf,%edx
+ 285:	66 89 54 06 08       	mov    %dx,0x8(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 28a:	41 8d 53 05          	lea    0x5(%r11),%edx
+ 28e:	39 d1                	cmp    %edx,%ecx
+ 290:	0f 8e 8a 01 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 296:	41 0f bf 54 00 0a    	movswl 0xa(%r8,%rax,1),%edx
+ 29c:	44 0f bf 4c 07 0a    	movswl 0xa(%rdi,%rax,1),%r9d
+ 2a2:	41 0f af d1          	imul   %r9d,%edx
+ 2a6:	c1 fa 0f             	sar    $0xf,%edx
+ 2a9:	66 89 54 06 0a       	mov    %dx,0xa(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 2ae:	41 8d 53 06          	lea    0x6(%r11),%edx
+ 2b2:	39 d1                	cmp    %edx,%ecx
+ 2b4:	0f 8e 66 01 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 2ba:	41 0f bf 54 00 0c    	movswl 0xc(%r8,%rax,1),%edx
+ 2c0:	44 0f bf 4c 07 0c    	movswl 0xc(%rdi,%rax,1),%r9d
+ 2c6:	41 0f af d1          	imul   %r9d,%edx
+ 2ca:	c1 fa 0f             	sar    $0xf,%edx
+ 2cd:	66 89 54 06 0c       	mov    %dx,0xc(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 2d2:	41 8d 53 07          	lea    0x7(%r11),%edx
+ 2d6:	39 d1                	cmp    %edx,%ecx
+ 2d8:	0f 8e 42 01 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 2de:	41 0f bf 54 00 0e    	movswl 0xe(%r8,%rax,1),%edx
+ 2e4:	44 0f bf 4c 07 0e    	movswl 0xe(%rdi,%rax,1),%r9d
+ 2ea:	41 0f af d1          	imul   %r9d,%edx
+ 2ee:	c1 fa 0f             	sar    $0xf,%edx
+ 2f1:	66 89 54 06 0e       	mov    %dx,0xe(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 2f6:	41 8d 53 08          	lea    0x8(%r11),%edx
+ 2fa:	39 d1                	cmp    %edx,%ecx
+ 2fc:	0f 8e 1e 01 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 302:	41 0f bf 54 00 10    	movswl 0x10(%r8,%rax,1),%edx
+ 308:	44 0f bf 4c 07 10    	movswl 0x10(%rdi,%rax,1),%r9d
+ 30e:	41 0f af d1          	imul   %r9d,%edx
+ 312:	c1 fa 0f             	sar    $0xf,%edx
+ 315:	66 89 54 06 10       	mov    %dx,0x10(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 31a:	41 8d 53 09          	lea    0x9(%r11),%edx
+ 31e:	39 d1                	cmp    %edx,%ecx
+ 320:	0f 8e fa 00 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 326:	41 0f bf 54 00 12    	movswl 0x12(%r8,%rax,1),%edx
+ 32c:	44 0f bf 4c 07 12    	movswl 0x12(%rdi,%rax,1),%r9d
+ 332:	41 0f af d1          	imul   %r9d,%edx
+ 336:	c1 fa 0f             	sar    $0xf,%edx
+ 339:	66 89 54 06 12       	mov    %dx,0x12(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 33e:	41 8d 53 0a          	lea    0xa(%r11),%edx
+ 342:	39 d1                	cmp    %edx,%ecx
+ 344:	0f 8e d6 00 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 34a:	41 0f bf 54 00 14    	movswl 0x14(%r8,%rax,1),%edx
+ 350:	44 0f bf 4c 07 14    	movswl 0x14(%rdi,%rax,1),%r9d
+ 356:	41 0f af d1          	imul   %r9d,%edx
+ 35a:	c1 fa 0f             	sar    $0xf,%edx
+ 35d:	66 89 54 06 14       	mov    %dx,0x14(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 362:	41 8d 53 0b          	lea    0xb(%r11),%edx
+ 366:	39 d1                	cmp    %edx,%ecx
+ 368:	0f 8e b2 00 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 36e:	41 0f bf 54 00 16    	movswl 0x16(%r8,%rax,1),%edx
+ 374:	44 0f bf 4c 07 16    	movswl 0x16(%rdi,%rax,1),%r9d
+ 37a:	41 0f af d1          	imul   %r9d,%edx
+ 37e:	c1 fa 0f             	sar    $0xf,%edx
+ 381:	66 89 54 06 16       	mov    %dx,0x16(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 386:	41 8d 53 0c          	lea    0xc(%r11),%edx
+ 38a:	39 d1                	cmp    %edx,%ecx
+ 38c:	0f 8e 8e 00 00 00    	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 392:	41 0f bf 54 00 18    	movswl 0x18(%r8,%rax,1),%edx
+ 398:	44 0f bf 4c 07 18    	movswl 0x18(%rdi,%rax,1),%r9d
+ 39e:	41 0f af d1          	imul   %r9d,%edx
+ 3a2:	c1 fa 0f             	sar    $0xf,%edx
+ 3a5:	66 89 54 06 18       	mov    %dx,0x18(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 3aa:	41 8d 53 0d          	lea    0xd(%r11),%edx
+ 3ae:	39 d1                	cmp    %edx,%ecx
+ 3b0:	7e 6e                	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 3b2:	41 0f bf 54 00 1a    	movswl 0x1a(%r8,%rax,1),%edx
+ 3b8:	44 0f bf 4c 07 1a    	movswl 0x1a(%rdi,%rax,1),%r9d
+ 3be:	41 0f af d1          	imul   %r9d,%edx
+ 3c2:	c1 fa 0f             	sar    $0xf,%edx
+ 3c5:	66 89 54 06 1a       	mov    %dx,0x1a(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 3ca:	41 8d 53 0e          	lea    0xe(%r11),%edx
+ 3ce:	39 d1                	cmp    %edx,%ecx
+ 3d0:	7e 4e                	jle    420 <componentwise_multiply_real_scalar_autovec+0x3b0>
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 3d2:	41 0f bf 54 00 1c    	movswl 0x1c(%r8,%rax,1),%edx
+ 3d8:	0f bf 4c 07 1c       	movswl 0x1c(%rdi,%rax,1),%ecx
+ 3dd:	0f af d1             	imul   %ecx,%edx
+ 3e0:	c1 fa 0f             	sar    $0xf,%edx
+ 3e3:	66 89 54 06 1c       	mov    %dx,0x1c(%rsi,%rax,1)
+    for (int i = 0; i < N; i++)
+ 3e8:	c5 f8 77             	vzeroupper
+ 3eb:	c3                   	ret
+ 3ec:	0f 1f 40 00          	nopl   0x0(%rax)
+ 3f0:	31 c0                	xor    %eax,%eax
+ 3f2:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+        z[i] = (((int32_t)x[i]) * y[i]) >> 15;
+ 3f8:	41 0f bf 14 40       	movswl (%r8,%rax,2),%edx
+ 3fd:	44 0f bf 0c 47       	movswl (%rdi,%rax,2),%r9d
+ 402:	41 0f af d1          	imul   %r9d,%edx
+ 406:	c1 fa 0f             	sar    $0xf,%edx
+ 409:	66 89 14 46          	mov    %dx,(%rsi,%rax,2)
+    for (int i = 0; i < N; i++)
+ 40d:	48 83 c0 01          	add    $0x1,%rax
+ 411:	39 c1                	cmp    %eax,%ecx
+ 413:	7f e3                	jg     3f8 <componentwise_multiply_real_scalar_autovec+0x388>
+ 415:	c3                   	ret
+ 416:	66 2e 0f 1f 84 00 00 	cs nopw 0x0(%rax,%rax,1)
+ 41d:	00 00 00 
+ 420:	c5 f8 77             	vzeroupper
+    }
+}
+ 423:	c3                   	ret
+    for (int i = 0; i < N; i++)
+ 424:	45 31 c9             	xor    %r9d,%r9d
+ 427:	45 31 db             	xor    %r11d,%r11d
+ 42a:	e9 41 fd ff ff       	jmp    170 <componentwise_multiply_real_scalar_autovec+0x100>
+ 42f:	90                   	nop
+
+0000000000000430 <componentwise_multiply_real_sse4>:
+// ============================================================
+// SSE4 (128-bit) — 8 x int16 per vector
+// ============================================================
+
+void componentwise_multiply_real_sse4(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+ 430:	f3 0f 1e fa          	endbr64
+    simde__m128i *x128 = (simde__m128i *)x;
+    simde__m128i *y128 = (simde__m128i *)y;
+    simde__m128i *z128 = (simde__m128i *)z;
+
+    for (int i = 0; i < (N >> 3); i++)
+ 434:	66 c1 e9 03          	shr    $0x3,%cx
+ 438:	74 27                	je     461 <componentwise_multiply_real_sse4+0x31>
+ 43a:	0f b7 c9             	movzwl %cx,%ecx
+ 43d:	31 c0                	xor    %eax,%eax
+ 43f:	48 c1 e1 04          	shl    $0x4,%rcx
+ 443:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+}
+
+extern __inline __m128i __attribute__((__gnu_inline__, __always_inline__, __artificial__))
+_mm_mulhrs_epi16 (__m128i __X, __m128i __Y)
+{
+  return (__m128i) __builtin_ia32_pmulhrsw128 ((__v8hi)__X, (__v8hi)__Y);
+ 448:	c5 f9 6f 0c 07       	vmovdqa (%rdi,%rax,1),%xmm1
+ 44d:	c4 e2 71 0b 04 06    	vpmulhrsw (%rsi,%rax,1),%xmm1,%xmm0
+        z128[i] = simde_mm_mulhrs_epi16(x128[i], y128[i]);
+ 453:	c5 f9 7f 04 02       	vmovdqa %xmm0,(%rdx,%rax,1)
+    for (int i = 0; i < (N >> 3); i++)
+ 458:	48 83 c0 10          	add    $0x10,%rax
+ 45c:	48 39 c1             	cmp    %rax,%rcx
+ 45f:	75 e7                	jne    448 <componentwise_multiply_real_sse4+0x18>
+}
+ 461:	c3                   	ret
+ 462:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+ 469:	00 00 00 00 
+ 46d:	0f 1f 00             	nopl   (%rax)
+
+0000000000000470 <componentwise_multiply_real_sse4_unroll4>:
+
+// SSE4 with manual 4x unroll
+void componentwise_multiply_real_sse4_unroll4(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+ 470:	f3 0f 1e fa          	endbr64
+    simde__m128i *x128 = (simde__m128i *)x;
+    simde__m128i *y128 = (simde__m128i *)y;
+    simde__m128i *z128 = (simde__m128i *)z;
+
+    int n128 = N >> 3;
+ 474:	66 c1 e9 03          	shr    $0x3,%cx
+{
+ 478:	49 89 f9             	mov    %rdi,%r9
+ 47b:	49 89 d0             	mov    %rdx,%r8
+ 47e:	48 89 f7             	mov    %rsi,%rdi
+    int n128 = N >> 3;
+ 481:	44 0f b7 d1          	movzwl %cx,%r10d
+    int i = 0;
+
+    // process 4 vectors (32 elements) per iteration
+    for (; i + 3 < n128; i += 4) {
+ 485:	66 83 f9 03          	cmp    $0x3,%cx
+ 489:	0f 86 f1 00 00 00    	jbe    580 <componentwise_multiply_real_sse4_unroll4+0x110>
+ 48f:	45 8d 5a fc          	lea    -0x4(%r10),%r11d
+ 493:	48 89 f0             	mov    %rsi,%rax
+ 496:	4c 89 c9             	mov    %r9,%rcx
+ 499:	41 c1 eb 02          	shr    $0x2,%r11d
+ 49d:	44 89 de             	mov    %r11d,%esi
+ 4a0:	48 c1 e6 06          	shl    $0x6,%rsi
+ 4a4:	48 8d 74 37 40       	lea    0x40(%rdi,%rsi,1),%rsi
+ 4a9:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+ 4b0:	c5 f9 6f 09          	vmovdqa (%rcx),%xmm1
+ 4b4:	48 83 c0 40          	add    $0x40,%rax
+ 4b8:	48 83 c1 40          	add    $0x40,%rcx
+ 4bc:	48 83 c2 40          	add    $0x40,%rdx
+ 4c0:	c4 e2 71 0b 40 c0    	vpmulhrsw -0x40(%rax),%xmm1,%xmm0
+        z128[i]   = simde_mm_mulhrs_epi16(x128[i],   y128[i]);
+ 4c6:	c5 f9 7f 42 c0       	vmovdqa %xmm0,-0x40(%rdx)
+ 4cb:	c5 f9 6f 51 d0       	vmovdqa -0x30(%rcx),%xmm2
+ 4d0:	c4 e2 69 0b 40 d0    	vpmulhrsw -0x30(%rax),%xmm2,%xmm0
+        z128[i+1] = simde_mm_mulhrs_epi16(x128[i+1], y128[i+1]);
+ 4d6:	c5 f9 7f 42 d0       	vmovdqa %xmm0,-0x30(%rdx)
+ 4db:	c5 f9 6f 59 e0       	vmovdqa -0x20(%rcx),%xmm3
+ 4e0:	c4 e2 61 0b 40 e0    	vpmulhrsw -0x20(%rax),%xmm3,%xmm0
+        z128[i+2] = simde_mm_mulhrs_epi16(x128[i+2], y128[i+2]);
+ 4e6:	c5 f9 7f 42 e0       	vmovdqa %xmm0,-0x20(%rdx)
+ 4eb:	c5 f9 6f 61 f0       	vmovdqa -0x10(%rcx),%xmm4
+ 4f0:	c4 e2 59 0b 40 f0    	vpmulhrsw -0x10(%rax),%xmm4,%xmm0
+        z128[i+3] = simde_mm_mulhrs_epi16(x128[i+3], y128[i+3]);
+ 4f6:	c5 f9 7f 42 f0       	vmovdqa %xmm0,-0x10(%rdx)
+    for (; i + 3 < n128; i += 4) {
+ 4fb:	48 39 f0             	cmp    %rsi,%rax
+ 4fe:	75 b0                	jne    4b0 <componentwise_multiply_real_sse4_unroll4+0x40>
+ 500:	42 8d 14 9d 04 00 00 	lea    0x4(,%r11,4),%edx
+ 507:	00 
+    }
+    // remainder
+    for (; i < n128; i++)
+ 508:	41 39 d2             	cmp    %edx,%r10d
+ 50b:	7e 70                	jle    57d <componentwise_multiply_real_sse4_unroll4+0x10d>
+        z128[i] = simde_mm_mulhrs_epi16(x128[i], y128[i]);
+ 50d:	48 63 c2             	movslq %edx,%rax
+    for (; i < n128; i++)
+ 510:	8d 4a 01             	lea    0x1(%rdx),%ecx
+        z128[i] = simde_mm_mulhrs_epi16(x128[i], y128[i]);
+ 513:	48 c1 e0 04          	shl    $0x4,%rax
+ 517:	c4 c1 79 6f 2c 01    	vmovdqa (%r9,%rax,1),%xmm5
+ 51d:	c4 e2 51 0b 04 07    	vpmulhrsw (%rdi,%rax,1),%xmm5,%xmm0
+ 523:	c4 c1 79 7f 04 00    	vmovdqa %xmm0,(%r8,%rax,1)
+    for (; i < n128; i++)
+ 529:	41 39 ca             	cmp    %ecx,%r10d
+ 52c:	7e 4f                	jle    57d <componentwise_multiply_real_sse4_unroll4+0x10d>
+ 52e:	8d 4a 02             	lea    0x2(%rdx),%ecx
+ 531:	c4 c1 79 6f 74 01 10 	vmovdqa 0x10(%r9,%rax,1),%xmm6
+ 538:	c4 e2 49 0b 44 07 10 	vpmulhrsw 0x10(%rdi,%rax,1),%xmm6,%xmm0
+        z128[i] = simde_mm_mulhrs_epi16(x128[i], y128[i]);
+ 53f:	c4 c1 79 7f 44 00 10 	vmovdqa %xmm0,0x10(%r8,%rax,1)
+    for (; i < n128; i++)
+ 546:	41 39 ca             	cmp    %ecx,%r10d
+ 549:	7e 32                	jle    57d <componentwise_multiply_real_sse4_unroll4+0x10d>
+ 54b:	83 c2 03             	add    $0x3,%edx
+ 54e:	c4 c1 79 6f 7c 01 20 	vmovdqa 0x20(%r9,%rax,1),%xmm7
+ 555:	c4 e2 41 0b 44 07 20 	vpmulhrsw 0x20(%rdi,%rax,1),%xmm7,%xmm0
+        z128[i] = simde_mm_mulhrs_epi16(x128[i], y128[i]);
+ 55c:	c4 c1 79 7f 44 00 20 	vmovdqa %xmm0,0x20(%r8,%rax,1)
+    for (; i < n128; i++)
+ 563:	44 39 d2             	cmp    %r10d,%edx
+ 566:	7d 15                	jge    57d <componentwise_multiply_real_sse4_unroll4+0x10d>
+ 568:	c4 c1 79 6f 44 01 30 	vmovdqa 0x30(%r9,%rax,1),%xmm0
+ 56f:	c4 e2 79 0b 44 07 30 	vpmulhrsw 0x30(%rdi,%rax,1),%xmm0,%xmm0
+        z128[i] = simde_mm_mulhrs_epi16(x128[i], y128[i]);
+ 576:	c4 c1 79 7f 44 00 30 	vmovdqa %xmm0,0x30(%r8,%rax,1)
+}
+ 57d:	c3                   	ret
+ 57e:	66 90                	xchg   %ax,%ax
+    int i = 0;
+ 580:	31 d2                	xor    %edx,%edx
+ 582:	eb 84                	jmp    508 <componentwise_multiply_real_sse4_unroll4+0x98>
+ 584:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+ 58b:	00 00 00 00 
+ 58f:	90                   	nop
+
+0000000000000590 <componentwise_multiply_real_avx2>:
+// ============================================================
+// AVX2 (256-bit) — 16 x int16 per vector
+// ============================================================
+
+void componentwise_multiply_real_avx2(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+ 590:	f3 0f 1e fa          	endbr64
+    simde__m256i *x256 = (simde__m256i *)x;
+    simde__m256i *y256 = (simde__m256i *)y;
+    simde__m256i *z256 = (simde__m256i *)z;
+
+    for (int i = 0; i < (N >> 4); i++)
+ 594:	66 c1 e9 04          	shr    $0x4,%cx
+ 598:	74 2a                	je     5c4 <componentwise_multiply_real_avx2+0x34>
+ 59a:	0f b7 c9             	movzwl %cx,%ecx
+ 59d:	31 c0                	xor    %eax,%eax
+ 59f:	48 c1 e1 05          	shl    $0x5,%rcx
+ 5a3:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+
+extern __inline __m256i
+__attribute__ ((__gnu_inline__, __always_inline__, __artificial__))
+_mm256_mulhrs_epi16 (__m256i __X, __m256i __Y)
+{
+  return (__m256i) __builtin_ia32_pmulhrsw256 ((__v16hi)__X,
+ 5a8:	c5 fd 6f 0c 07       	vmovdqa (%rdi,%rax,1),%ymm1
+ 5ad:	c4 e2 75 0b 04 06    	vpmulhrsw (%rsi,%rax,1),%ymm1,%ymm0
+        z256[i] = simde_mm256_mulhrs_epi16(x256[i], y256[i]);
+ 5b3:	c5 fd 7f 04 02       	vmovdqa %ymm0,(%rdx,%rax,1)
+    for (int i = 0; i < (N >> 4); i++)
+ 5b8:	48 83 c0 20          	add    $0x20,%rax
+ 5bc:	48 39 c1             	cmp    %rax,%rcx
+ 5bf:	75 e7                	jne    5a8 <componentwise_multiply_real_avx2+0x18>
+ 5c1:	c5 f8 77             	vzeroupper
+}
+ 5c4:	c3                   	ret
+ 5c5:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+ 5cc:	00 00 00 00 
+
+00000000000005d0 <componentwise_multiply_real_avx2_unroll4>:
+
+// AVX2 with manual 4x unroll
+void componentwise_multiply_real_avx2_unroll4(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+ 5d0:	f3 0f 1e fa          	endbr64
+    simde__m256i *x256 = (simde__m256i *)x;
+    simde__m256i *y256 = (simde__m256i *)y;
+    simde__m256i *z256 = (simde__m256i *)z;
+
+    int n256 = N >> 4;
+ 5d4:	66 c1 e9 04          	shr    $0x4,%cx
+{
+ 5d8:	49 89 f9             	mov    %rdi,%r9
+ 5db:	49 89 d0             	mov    %rdx,%r8
+ 5de:	48 89 f7             	mov    %rsi,%rdi
+    int n256 = N >> 4;
+ 5e1:	44 0f b7 d1          	movzwl %cx,%r10d
+    int i = 0;
+
+    // process 4 vectors (64 elements) per iteration
+    for (; i + 3 < n256; i += 4) {
+ 5e5:	66 83 f9 03          	cmp    $0x3,%cx
+ 5e9:	0f 86 f9 00 00 00    	jbe    6e8 <componentwise_multiply_real_avx2_unroll4+0x118>
+ 5ef:	45 8d 5a fc          	lea    -0x4(%r10),%r11d
+ 5f3:	48 89 f0             	mov    %rsi,%rax
+ 5f6:	4c 89 c9             	mov    %r9,%rcx
+ 5f9:	41 c1 eb 02          	shr    $0x2,%r11d
+ 5fd:	44 89 de             	mov    %r11d,%esi
+ 600:	48 c1 e6 07          	shl    $0x7,%rsi
+ 604:	48 8d b4 37 80 00 00 	lea    0x80(%rdi,%rsi,1),%rsi
+ 60b:	00 
+ 60c:	0f 1f 40 00          	nopl   0x0(%rax)
+ 610:	c5 fd 6f 09          	vmovdqa (%rcx),%ymm1
+ 614:	48 83 e8 80          	sub    $0xffffffffffffff80,%rax
+ 618:	48 83 e9 80          	sub    $0xffffffffffffff80,%rcx
+ 61c:	48 83 ea 80          	sub    $0xffffffffffffff80,%rdx
+ 620:	c4 e2 75 0b 40 80    	vpmulhrsw -0x80(%rax),%ymm1,%ymm0
+        z256[i]   = simde_mm256_mulhrs_epi16(x256[i],   y256[i]);
+ 626:	c5 fd 7f 42 80       	vmovdqa %ymm0,-0x80(%rdx)
+ 62b:	c5 fd 6f 51 a0       	vmovdqa -0x60(%rcx),%ymm2
+ 630:	c4 e2 6d 0b 40 a0    	vpmulhrsw -0x60(%rax),%ymm2,%ymm0
+        z256[i+1] = simde_mm256_mulhrs_epi16(x256[i+1], y256[i+1]);
+ 636:	c5 fd 7f 42 a0       	vmovdqa %ymm0,-0x60(%rdx)
+ 63b:	c5 fd 6f 59 c0       	vmovdqa -0x40(%rcx),%ymm3
+ 640:	c4 e2 65 0b 40 c0    	vpmulhrsw -0x40(%rax),%ymm3,%ymm0
+        z256[i+2] = simde_mm256_mulhrs_epi16(x256[i+2], y256[i+2]);
+ 646:	c5 fd 7f 42 c0       	vmovdqa %ymm0,-0x40(%rdx)
+ 64b:	c5 fd 6f 61 e0       	vmovdqa -0x20(%rcx),%ymm4
+ 650:	c4 e2 5d 0b 40 e0    	vpmulhrsw -0x20(%rax),%ymm4,%ymm0
+        z256[i+3] = simde_mm256_mulhrs_epi16(x256[i+3], y256[i+3]);
+ 656:	c5 fd 7f 42 e0       	vmovdqa %ymm0,-0x20(%rdx)
+    for (; i + 3 < n256; i += 4) {
+ 65b:	48 39 f0             	cmp    %rsi,%rax
+ 65e:	75 b0                	jne    610 <componentwise_multiply_real_avx2_unroll4+0x40>
+ 660:	42 8d 14 9d 04 00 00 	lea    0x4(,%r11,4),%edx
+ 667:	00 
+    }
+    // remainder
+    for (; i < n256; i++)
+ 668:	41 39 d2             	cmp    %edx,%r10d
+ 66b:	7e 70                	jle    6dd <componentwise_multiply_real_avx2_unroll4+0x10d>
+        z256[i] = simde_mm256_mulhrs_epi16(x256[i], y256[i]);
+ 66d:	48 63 c2             	movslq %edx,%rax
+    for (; i < n256; i++)
+ 670:	8d 4a 01             	lea    0x1(%rdx),%ecx
+        z256[i] = simde_mm256_mulhrs_epi16(x256[i], y256[i]);
+ 673:	48 c1 e0 05          	shl    $0x5,%rax
+ 677:	c4 c1 7d 6f 2c 01    	vmovdqa (%r9,%rax,1),%ymm5
+ 67d:	c4 e2 55 0b 04 07    	vpmulhrsw (%rdi,%rax,1),%ymm5,%ymm0
+ 683:	c4 c1 7d 7f 04 00    	vmovdqa %ymm0,(%r8,%rax,1)
+    for (; i < n256; i++)
+ 689:	41 39 ca             	cmp    %ecx,%r10d
+ 68c:	7e 4f                	jle    6dd <componentwise_multiply_real_avx2_unroll4+0x10d>
+ 68e:	8d 4a 02             	lea    0x2(%rdx),%ecx
+ 691:	c4 c1 7d 6f 74 01 20 	vmovdqa 0x20(%r9,%rax,1),%ymm6
+ 698:	c4 e2 4d 0b 44 07 20 	vpmulhrsw 0x20(%rdi,%rax,1),%ymm6,%ymm0
+        z256[i] = simde_mm256_mulhrs_epi16(x256[i], y256[i]);
+ 69f:	c4 c1 7d 7f 44 00 20 	vmovdqa %ymm0,0x20(%r8,%rax,1)
+    for (; i < n256; i++)
+ 6a6:	41 39 ca             	cmp    %ecx,%r10d
+ 6a9:	7e 32                	jle    6dd <componentwise_multiply_real_avx2_unroll4+0x10d>
+ 6ab:	83 c2 03             	add    $0x3,%edx
+ 6ae:	c4 c1 7d 6f 7c 01 40 	vmovdqa 0x40(%r9,%rax,1),%ymm7
+ 6b5:	c4 e2 45 0b 44 07 40 	vpmulhrsw 0x40(%rdi,%rax,1),%ymm7,%ymm0
+        z256[i] = simde_mm256_mulhrs_epi16(x256[i], y256[i]);
+ 6bc:	c4 c1 7d 7f 44 00 40 	vmovdqa %ymm0,0x40(%r8,%rax,1)
+    for (; i < n256; i++)
+ 6c3:	44 39 d2             	cmp    %r10d,%edx
+ 6c6:	7d 15                	jge    6dd <componentwise_multiply_real_avx2_unroll4+0x10d>
+ 6c8:	c4 c1 7d 6f 44 01 60 	vmovdqa 0x60(%r9,%rax,1),%ymm0
+ 6cf:	c4 e2 7d 0b 44 07 60 	vpmulhrsw 0x60(%rdi,%rax,1),%ymm0,%ymm0
+        z256[i] = simde_mm256_mulhrs_epi16(x256[i], y256[i]);
+ 6d6:	c4 c1 7d 7f 44 00 60 	vmovdqa %ymm0,0x60(%r8,%rax,1)
+    for (; i < n256; i++)
+ 6dd:	c5 f8 77             	vzeroupper
+}
+ 6e0:	c3                   	ret
+ 6e1:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+    int i = 0;
+ 6e8:	31 d2                	xor    %edx,%edx
+ 6ea:	e9 79 ff ff ff       	jmp    668 <componentwise_multiply_real_avx2_unroll4+0x98>
+ 6ef:	90                   	nop
+
+00000000000006f0 <componentwise_multiply_real_avx512>:
+// ============================================================
+// AVX-512 (512-bit) — 32 x int16 per vector
+// ============================================================
+
+void componentwise_multiply_real_avx512(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+ 6f0:	f3 0f 1e fa          	endbr64
+    simde__m512i *x512 = (simde__m512i *)x;
+    simde__m512i *y512 = (simde__m512i *)y;
+    simde__m512i *z512 = (simde__m512i *)z;
+
+    for (int i = 0; i < (N >> 5); i++)
+ 6f4:	66 c1 e9 05          	shr    $0x5,%cx
+ 6f8:	74 2f                	je     729 <componentwise_multiply_real_avx512+0x39>
+ 6fa:	0f b7 c9             	movzwl %cx,%ecx
+ 6fd:	31 c0                	xor    %eax,%eax
+ 6ff:	48 c1 e1 06          	shl    $0x6,%rcx
+ 703:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+
+extern __inline __m512i
+__attribute__ ((__gnu_inline__, __always_inline__, __artificial__))
+_mm512_mulhrs_epi16 (__m512i __A, __m512i __B)
+{
+  return (__m512i) __builtin_ia32_pmulhrsw512_mask ((__v32hi) __A,
+ 708:	62 f1 fd 48 6f 0c 07 	vmovdqa64 (%rdi,%rax,1),%zmm1
+ 70f:	62 f2 75 48 0b 04 06 	vpmulhrsw (%rsi,%rax,1),%zmm1,%zmm0
+        z512[i] = simde_mm512_mulhrs_epi16(x512[i], y512[i]);
+ 716:	62 f1 fd 48 7f 04 02 	vmovdqa64 %zmm0,(%rdx,%rax,1)
+    for (int i = 0; i < (N >> 5); i++)
+ 71d:	48 83 c0 40          	add    $0x40,%rax
+ 721:	48 39 c1             	cmp    %rax,%rcx
+ 724:	75 e2                	jne    708 <componentwise_multiply_real_avx512+0x18>
+ 726:	c5 f8 77             	vzeroupper
+}
+ 729:	c3                   	ret
+ 72a:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+
+0000000000000730 <componentwise_multiply_real_avx512_unroll4>:
+
+// AVX-512 with manual 4x unroll
+void componentwise_multiply_real_avx512_unroll4(int16_t *x, int16_t *y, int16_t *z, uint16_t N)
+{
+ 730:	f3 0f 1e fa          	endbr64
+    simde__m512i *x512 = (simde__m512i *)x;
+    simde__m512i *y512 = (simde__m512i *)y;
+    simde__m512i *z512 = (simde__m512i *)z;
+
+    int n512 = N >> 5;
+ 734:	66 c1 e9 05          	shr    $0x5,%cx
+{
+ 738:	49 89 f9             	mov    %rdi,%r9
+ 73b:	49 89 d0             	mov    %rdx,%r8
+ 73e:	48 89 f7             	mov    %rsi,%rdi
+    int n512 = N >> 5;
+ 741:	44 0f b7 d1          	movzwl %cx,%r10d
+    int i = 0;
+
+    for (; i + 3 < n512; i += 4) {
+ 745:	66 83 f9 03          	cmp    $0x3,%cx
+ 749:	0f 86 21 01 00 00    	jbe    870 <componentwise_multiply_real_avx512_unroll4+0x140>
+ 74f:	45 8d 5a fc          	lea    -0x4(%r10),%r11d
+ 753:	48 89 f0             	mov    %rsi,%rax
+ 756:	4c 89 c9             	mov    %r9,%rcx
+ 759:	41 c1 eb 02          	shr    $0x2,%r11d
+ 75d:	44 89 de             	mov    %r11d,%esi
+ 760:	48 c1 e6 08          	shl    $0x8,%rsi
+ 764:	48 8d b4 37 00 01 00 	lea    0x100(%rdi,%rsi,1),%rsi
+ 76b:	00 
+ 76c:	0f 1f 40 00          	nopl   0x0(%rax)
+ 770:	62 f1 fd 48 6f 09    	vmovdqa64 (%rcx),%zmm1
+ 776:	48 05 00 01 00 00    	add    $0x100,%rax
+ 77c:	62 f2 75 48 0b 40 fc 	vpmulhrsw -0x100(%rax),%zmm1,%zmm0
+        z512[i]   = simde_mm512_mulhrs_epi16(x512[i],   y512[i]);
+ 783:	62 f1 fd 48 7f 02    	vmovdqa64 %zmm0,(%rdx)
+ 789:	62 f1 fd 48 6f 51 01 	vmovdqa64 0x40(%rcx),%zmm2
+    for (; i + 3 < n512; i += 4) {
+ 790:	48 81 c2 00 01 00 00 	add    $0x100,%rdx
+ 797:	62 f2 6d 48 0b 40 fd 	vpmulhrsw -0xc0(%rax),%zmm2,%zmm0
+        z512[i+1] = simde_mm512_mulhrs_epi16(x512[i+1], y512[i+1]);
+ 79e:	62 f1 fd 48 7f 42 fd 	vmovdqa64 %zmm0,-0xc0(%rdx)
+ 7a5:	62 f1 fd 48 6f 59 02 	vmovdqa64 0x80(%rcx),%zmm3
+ 7ac:	62 f2 65 48 0b 40 fe 	vpmulhrsw -0x80(%rax),%zmm3,%zmm0
+        z512[i+2] = simde_mm512_mulhrs_epi16(x512[i+2], y512[i+2]);
+ 7b3:	62 f1 fd 48 7f 42 fe 	vmovdqa64 %zmm0,-0x80(%rdx)
+ 7ba:	62 f1 fd 48 6f 61 03 	vmovdqa64 0xc0(%rcx),%zmm4
+    for (; i + 3 < n512; i += 4) {
+ 7c1:	48 81 c1 00 01 00 00 	add    $0x100,%rcx
+ 7c8:	62 f2 5d 48 0b 40 ff 	vpmulhrsw -0x40(%rax),%zmm4,%zmm0
+        z512[i+3] = simde_mm512_mulhrs_epi16(x512[i+3], y512[i+3]);
+ 7cf:	62 f1 fd 48 7f 42 ff 	vmovdqa64 %zmm0,-0x40(%rdx)
+    for (; i + 3 < n512; i += 4) {
+ 7d6:	48 39 f0             	cmp    %rsi,%rax
+ 7d9:	75 95                	jne    770 <componentwise_multiply_real_avx512_unroll4+0x40>
+ 7db:	42 8d 14 9d 04 00 00 	lea    0x4(,%r11,4),%edx
+ 7e2:	00 
+    }
+    for (; i < n512; i++)
+ 7e3:	41 39 d2             	cmp    %edx,%r10d
+ 7e6:	7e 7c                	jle    864 <componentwise_multiply_real_avx512_unroll4+0x134>
+        z512[i] = simde_mm512_mulhrs_epi16(x512[i], y512[i]);
+ 7e8:	48 63 c2             	movslq %edx,%rax
+    for (; i < n512; i++)
+ 7eb:	8d 4a 01             	lea    0x1(%rdx),%ecx
+        z512[i] = simde_mm512_mulhrs_epi16(x512[i], y512[i]);
+ 7ee:	48 c1 e0 06          	shl    $0x6,%rax
+ 7f2:	62 d1 fd 48 6f 2c 01 	vmovdqa64 (%r9,%rax,1),%zmm5
+ 7f9:	62 f2 55 48 0b 04 07 	vpmulhrsw (%rdi,%rax,1),%zmm5,%zmm0
+ 800:	62 d1 fd 48 7f 04 00 	vmovdqa64 %zmm0,(%r8,%rax,1)
+    for (; i < n512; i++)
+ 807:	41 39 ca             	cmp    %ecx,%r10d
+ 80a:	7e 58                	jle    864 <componentwise_multiply_real_avx512_unroll4+0x134>
+ 80c:	8d 4a 02             	lea    0x2(%rdx),%ecx
+ 80f:	62 d1 fd 48 6f 74 01 	vmovdqa64 0x40(%r9,%rax,1),%zmm6
+ 816:	01 
+ 817:	62 f2 4d 48 0b 44 07 	vpmulhrsw 0x40(%rdi,%rax,1),%zmm6,%zmm0
+ 81e:	01 
+        z512[i] = simde_mm512_mulhrs_epi16(x512[i], y512[i]);
+ 81f:	62 d1 fd 48 7f 44 00 	vmovdqa64 %zmm0,0x40(%r8,%rax,1)
+ 826:	01 
+    for (; i < n512; i++)
+ 827:	41 39 ca             	cmp    %ecx,%r10d
+ 82a:	7e 38                	jle    864 <componentwise_multiply_real_avx512_unroll4+0x134>
+ 82c:	62 d1 fd 48 6f 7c 01 	vmovdqa64 0x80(%r9,%rax,1),%zmm7
+ 833:	02 
+ 834:	83 c2 03             	add    $0x3,%edx
+ 837:	62 f2 45 48 0b 44 07 	vpmulhrsw 0x80(%rdi,%rax,1),%zmm7,%zmm0
+ 83e:	02 
+        z512[i] = simde_mm512_mulhrs_epi16(x512[i], y512[i]);
+ 83f:	62 d1 fd 48 7f 44 00 	vmovdqa64 %zmm0,0x80(%r8,%rax,1)
+ 846:	02 
+    for (; i < n512; i++)
+ 847:	44 39 d2             	cmp    %r10d,%edx
+ 84a:	7d 18                	jge    864 <componentwise_multiply_real_avx512_unroll4+0x134>
+ 84c:	62 d1 fd 48 6f 7c 01 	vmovdqa64 0xc0(%r9,%rax,1),%zmm7
+ 853:	03 
+ 854:	62 f2 45 48 0b 44 07 	vpmulhrsw 0xc0(%rdi,%rax,1),%zmm7,%zmm0
+ 85b:	03 
+        z512[i] = simde_mm512_mulhrs_epi16(x512[i], y512[i]);
+ 85c:	62 d1 fd 48 7f 44 00 	vmovdqa64 %zmm0,0xc0(%r8,%rax,1)
+ 863:	03 
+    for (; i < n512; i++)
+ 864:	c5 f8 77             	vzeroupper
+}
+ 867:	c3                   	ret
+ 868:	0f 1f 84 00 00 00 00 	nopl   0x0(%rax,%rax,1)
+ 86f:	00 
+    int i = 0;
+ 870:	31 d2                	xor    %edx,%edx
+ 872:	e9 6c ff ff ff       	jmp    7e3 <componentwise_multiply_real_avx512_unroll4+0xb3>
+
+Disassembly of section .text.startup:
+
+0000000000000000 <main>:
+    multiply_fn fn;
+    int min_n;  // minimum N this function supports (alignment)
+} bench_entry_t;
+
+int main(int argc, char **argv)
+{
+   0:	f3 0f 1e fa          	endbr64
+   4:	55                   	push   %rbp
+    // aligned allocation for up to AVX-512
+    int16_t *x = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+   5:	be 00 00 02 00       	mov    $0x20000,%esi
+   a:	bf 40 00 00 00       	mov    $0x40,%edi
+{
+   f:	48 89 e5             	mov    %rsp,%rbp
+  12:	41 57                	push   %r15
+  14:	41 56                	push   %r14
+  16:	41 55                	push   %r13
+  18:	41 54                	push   %r12
+  1a:	53                   	push   %rbx
+  1b:	48 83 e4 c0          	and    $0xffffffffffffffc0,%rsp
+  1f:	48 81 ec 80 01 00 00 	sub    $0x180,%rsp
+  26:	64 48 8b 04 25 28 00 	mov    %fs:0x28,%rax
+  2d:	00 00 
+  2f:	48 89 84 24 78 01 00 	mov    %rax,0x178(%rsp)
+  36:	00 
+  37:	31 c0                	xor    %eax,%eax
+    int16_t *x = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  39:	e8 00 00 00 00       	call   3e <main+0x3e>
+    int16_t *y = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  3e:	be 00 00 02 00       	mov    $0x20000,%esi
+  43:	bf 40 00 00 00       	mov    $0x40,%edi
+    int16_t *x = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  48:	48 89 44 24 58       	mov    %rax,0x58(%rsp)
+    int16_t *y = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  4d:	e8 00 00 00 00       	call   52 <main+0x52>
+    int16_t *z = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  52:	be 00 00 02 00       	mov    $0x20000,%esi
+  57:	bf 40 00 00 00       	mov    $0x40,%edi
+    int16_t *y = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  5c:	48 89 44 24 50       	mov    %rax,0x50(%rsp)
+    int16_t *z = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  61:	e8 00 00 00 00       	call   66 <main+0x66>
+
+    if (!x || !y || !z) {
+  66:	48 83 7c 24 58 00    	cmpq   $0x0,0x58(%rsp)
+    int16_t *z = (int16_t *)aligned_alloc(64, MAX_N * sizeof(int16_t));
+  6c:	48 89 44 24 48       	mov    %rax,0x48(%rsp)
+    if (!x || !y || !z) {
+  71:	0f 94 c0             	sete   %al
+  74:	48 83 7c 24 50 00    	cmpq   $0x0,0x50(%rsp)
+  7a:	0f 94 c2             	sete   %dl
+  7d:	08 d0                	or     %dl,%al
+  7f:	0f 85 13 04 00 00    	jne    498 <main+0x498>
+  85:	48 83 7c 24 48 00    	cmpq   $0x0,0x48(%rsp)
+  8b:	0f 84 07 04 00 00    	je     498 <main+0x498>
+  91:	ba 20 00 00 00       	mov    $0x20,%edx
+  96:	31 c0                	xor    %eax,%eax
+  98:	62 f1 7d 48 6f 25 00 	vmovdqa32 0x0(%rip),%zmm4        # a2 <main+0xa2>
+  9f:	00 00 00 
+  a2:	62 f1 fd 48 6f 2d 00 	vmovdqa64 0x0(%rip),%zmm5        # ac <main+0xac>
+  a9:	00 00 00 
+  ac:	62 f2 7d 48 7c da    	vpbroadcastd %edx,%zmm3
+        fprintf(stderr, "allocation failed\n");
+        return 1;
+    }
+
+    for (int i = 0; i < MAX_N; i++) {
+        x[i] = (int16_t)(i * 255);
+  b2:	ba 10 00 00 00       	mov    $0x10,%edx
+  b7:	62 f2 7d 48 7c d2    	vpbroadcastd %edx,%zmm2
+  bd:	62 f1 7d 48 6f c4    	vmovdqa32 %zmm4,%zmm0
+  c3:	48 8b 74 24 58       	mov    0x58(%rsp),%rsi
+  c8:	62 f1 5d 48 fe e3    	vpaddd %zmm3,%zmm4,%zmm4
+  ce:	62 f1 7d 48 fe ca    	vpaddd %zmm2,%zmm0,%zmm1
+  d4:	62 f2 d5 48 7d c1    	vpermt2w %zmm1,%zmm5,%zmm0
+  da:	62 f1 75 48 71 f0 08 	vpsllw $0x8,%zmm0,%zmm1
+  e1:	62 f1 75 48 f9 c8    	vpsubw %zmm0,%zmm1,%zmm1
+  e7:	62 f1 fd 48 7f 0c 06 	vmovdqa64 %zmm1,(%rsi,%rax,1)
+        y[i] = (int16_t)(i * 13);
+  ee:	62 f1 75 48 71 f0 01 	vpsllw $0x1,%zmm0,%zmm1
+  f5:	48 8b 74 24 50       	mov    0x50(%rsp),%rsi
+  fa:	62 f1 75 48 fd c8    	vpaddw %zmm0,%zmm1,%zmm1
+ 100:	62 f1 75 48 71 f1 02 	vpsllw $0x2,%zmm1,%zmm1
+ 107:	62 f1 75 48 fd c0    	vpaddw %zmm0,%zmm1,%zmm0
+ 10d:	62 f1 fd 48 7f 04 06 	vmovdqa64 %zmm0,(%rsi,%rax,1)
+    for (int i = 0; i < MAX_N; i++) {
+ 114:	48 83 c0 40          	add    $0x40,%rax
+ 118:	48 3d 00 00 02 00    	cmp    $0x20000,%rax
+ 11e:	75 9d                	jne    bd <main+0xbd>
+    }
+
+    bench_entry_t entries[] = {
+ 120:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 127 <main+0x127>
+ 127:	4c 8d 64 24 64       	lea    0x64(%rsp),%r12
+ 12c:	c7 84 24 b0 00 00 00 	movl   $0x10,0xb0(%rsp)
+ 133:	10 00 00 00 
+
+    // Usage: ./lab2 [method] [N] — single method mode for callgrind
+    if (argc == 3) {
+        const char *method = argv[1];
+        int N = atoi(argv[2]);
+        if (N <= 0 || N > MAX_N) {
+ 137:	41 be 10 00 00 00    	mov    $0x10,%r14d
+    bench_entry_t entries[] = {
+ 13d:	48 89 84 24 a0 00 00 	mov    %rax,0xa0(%rsp)
+ 144:	00 
+ 145:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 14c <main+0x14c>
+}
+
+__fortify_function int
+printf (const char *__restrict __fmt, ...)
+{
+  return __printf_chk (__USE_FORTIFY_LEVEL - 1, __fmt, __va_arg_pack ());
+ 14c:	48 8d 3d 00 00 00 00 	lea    0x0(%rip),%rdi        # 153 <main+0x153>
+ 153:	48 89 84 24 a8 00 00 	mov    %rax,0xa8(%rsp)
+ 15a:	00 
+ 15b:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 162 <main+0x162>
+ 162:	4c 8d ac 24 90 00 00 	lea    0x90(%rsp),%r13
+ 169:	00 
+ 16a:	48 89 84 24 b8 00 00 	mov    %rax,0xb8(%rsp)
+ 171:	00 
+ 172:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 179 <main+0x179>
+ 179:	48 8d 9c 24 a0 00 00 	lea    0xa0(%rsp),%rbx
+ 180:	00 
+ 181:	48 89 84 24 c0 00 00 	mov    %rax,0xc0(%rsp)
+ 188:	00 
+ 189:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 190 <main+0x190>
+ 190:	48 89 84 24 d0 00 00 	mov    %rax,0xd0(%rsp)
+ 197:	00 
+ 198:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 19f <main+0x19f>
+ 19f:	48 89 84 24 d8 00 00 	mov    %rax,0xd8(%rsp)
+ 1a6:	00 
+ 1a7:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 1ae <main+0x1ae>
+ 1ae:	48 89 84 24 e8 00 00 	mov    %rax,0xe8(%rsp)
+ 1b5:	00 
+ 1b6:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 1bd <main+0x1bd>
+ 1bd:	48 89 84 24 f0 00 00 	mov    %rax,0xf0(%rsp)
+ 1c4:	00 
+ 1c5:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 1cc <main+0x1cc>
+ 1cc:	48 89 84 24 00 01 00 	mov    %rax,0x100(%rsp)
+ 1d3:	00 
+ 1d4:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 1db <main+0x1db>
+ 1db:	48 89 84 24 08 01 00 	mov    %rax,0x108(%rsp)
+ 1e2:	00 
+ 1e3:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 1ea <main+0x1ea>
+ 1ea:	48 89 84 24 18 01 00 	mov    %rax,0x118(%rsp)
+ 1f1:	00 
+ 1f2:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 1f9 <main+0x1f9>
+ 1f9:	48 89 84 24 20 01 00 	mov    %rax,0x120(%rsp)
+ 200:	00 
+ 201:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 208 <main+0x208>
+ 208:	48 89 84 24 30 01 00 	mov    %rax,0x130(%rsp)
+ 20f:	00 
+ 210:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 217 <main+0x217>
+ 217:	48 89 84 24 38 01 00 	mov    %rax,0x138(%rsp)
+ 21e:	00 
+ 21f:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 226 <main+0x226>
+ 226:	48 89 84 24 48 01 00 	mov    %rax,0x148(%rsp)
+ 22d:	00 
+ 22e:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 235 <main+0x235>
+ 235:	48 89 84 24 50 01 00 	mov    %rax,0x150(%rsp)
+ 23c:	00 
+ 23d:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 244 <main+0x244>
+ 244:	48 89 84 24 60 01 00 	mov    %rax,0x160(%rsp)
+ 24b:	00 
+ 24c:	48 8d 05 00 00 00 00 	lea    0x0(%rip),%rax        # 253 <main+0x253>
+ 253:	48 89 84 24 68 01 00 	mov    %rax,0x168(%rsp)
+ 25a:	00 
+ 25b:	c7 84 24 c8 00 00 00 	movl   $0x10,0xc8(%rsp)
+ 262:	10 00 00 00 
+ 266:	c7 84 24 e0 00 00 00 	movl   $0x10,0xe0(%rsp)
+ 26d:	10 00 00 00 
+ 271:	c7 84 24 f8 00 00 00 	movl   $0x8,0xf8(%rsp)
+ 278:	08 00 00 00 
+ 27c:	c7 84 24 10 01 00 00 	movl   $0x20,0x110(%rsp)
+ 283:	20 00 00 00 
+ 287:	c7 84 24 28 01 00 00 	movl   $0x10,0x128(%rsp)
+ 28e:	10 00 00 00 
+ 292:	c7 84 24 40 01 00 00 	movl   $0x40,0x140(%rsp)
+ 299:	40 00 00 00 
+ 29d:	c7 84 24 58 01 00 00 	movl   $0x20,0x158(%rsp)
+ 2a4:	20 00 00 00 
+ 2a8:	c7 84 24 70 01 00 00 	movl   $0x80,0x170(%rsp)
+ 2af:	80 00 00 00 
+ 2b3:	c5 f8 77             	vzeroupper
+ 2b6:	e8 00 00 00 00       	call   2bb <main+0x2bb>
+        if (N <= 0 || N > MAX_N) {
+ 2bb:	48 8b 05 00 00 00 00 	mov    0x0(%rip),%rax        # 2c2 <main+0x2c2>
+ 2c2:	c5 fd 6f 05 00 00 00 	vmovdqa 0x0(%rip),%ymm0        # 2ca <main+0x2ca>
+ 2c9:	00 
+ 2ca:	c7 84 24 8c 00 00 00 	movl   $0x8000,0x8c(%rsp)
+ 2d1:	00 80 00 00 
+ 2d5:	48 89 84 24 84 00 00 	mov    %rax,0x84(%rsp)
+ 2dc:	00 
+ 2dd:	48 8d 84 24 78 01 00 	lea    0x178(%rsp),%rax
+ 2e4:	00 
+ 2e5:	48 89 44 24 30       	mov    %rax,0x30(%rsp)
+ 2ea:	4c 89 6c 24 18       	mov    %r13,0x18(%rsp)
+ 2ef:	44 89 74 24 40       	mov    %r14d,0x40(%rsp)
+ 2f4:	48 89 5c 24 10       	mov    %rbx,0x10(%rsp)
+ 2f9:	c5 fe 7f 44 24 64    	vmovdqu %ymm0,0x64(%rsp)
+ 2ff:	c5 f8 77             	vzeroupper
+            fprintf(stderr, "N must be between 1 and %d\n", MAX_N);
+            return 1;
+        }
+        int found = -1;
+        for (int e = 0; e < n_entries; e++) {
+            if (strcmp(entries[e].name, method) == 0) { found = e; break; }
+ 302:	0f b7 44 24 40       	movzwl 0x40(%rsp),%eax
+ 307:	4c 8b 54 24 10       	mov    0x10(%rsp),%r10
+ 30c:	4c 89 64 24 20       	mov    %r12,0x20(%rsp)
+ 311:	89 44 24 44          	mov    %eax,0x44(%rsp)
+ 315:	eb 18                	jmp    32f <main+0x32f>
+ 317:	66 0f 1f 84 00 00 00 	nopw   0x0(%rax,%rax,1)
+ 31e:	00 00 
+ 320:	49 83 c2 18          	add    $0x18,%r10
+ 324:	4c 39 54 24 30       	cmp    %r10,0x30(%rsp)
+ 329:	0f 84 0a 01 00 00    	je     439 <main+0x439>
+        }
+ 32f:	8b 44 24 40          	mov    0x40(%rsp),%eax
+ 333:	41 39 42 10          	cmp    %eax,0x10(%r10)
+ 337:	7f e7                	jg     320 <main+0x320>
+            fprintf(stderr, "Unknown method '%s'. Available:\n", method);
+            for (int e = 0; e < n_entries; e++)
+                fprintf(stderr, "  %s\n", entries[e].name);
+            return 1;
+        }
+        for (int t = 0; t < 1000; t++)
+ 339:	4c 89 54 24 38       	mov    %r10,0x38(%rsp)
+ 33e:	4d 8b 6a 08          	mov    0x8(%r10),%r13
+ 342:	bb 64 00 00 00       	mov    $0x64,%ebx
+ 347:	4c 8b 64 24 50       	mov    0x50(%rsp),%r12
+ 34c:	4c 8b 74 24 48       	mov    0x48(%rsp),%r14
+ 351:	44 8b 7c 24 44       	mov    0x44(%rsp),%r15d
+ 356:	66 2e 0f 1f 84 00 00 	cs nopw 0x0(%rax,%rax,1)
+ 35d:	00 00 00 
+ 360:	48 8b 7c 24 58       	mov    0x58(%rsp),%rdi
+ 365:	44 89 f9             	mov    %r15d,%ecx
+ 368:	4c 89 f2             	mov    %r14,%rdx
+ 36b:	4c 89 e6             	mov    %r12,%rsi
+ 36e:	41 ff d5             	call   *%r13
+        }
+ 371:	83 eb 01             	sub    $0x1,%ebx
+ 374:	75 ea                	jne    360 <main+0x360>
+ 376:	4c 8b 54 24 38       	mov    0x38(%rsp),%r10
+
+static inline void reset_meas(time_stats_t *ts) {
+
+  ts->trials=0;
+  ts->diff=0;
+  ts->max=0;
+ 37b:	45 31 ff             	xor    %r15d,%r15d
+  ts->diff=0;
+ 37e:	4c 89 6c 24 38       	mov    %r13,0x38(%rsp)
+ 383:	45 31 f6             	xor    %r14d,%r14d
+ 386:	41 bc 10 27 00 00    	mov    $0x2710,%r12d
+ 38c:	4d 89 fd             	mov    %r15,%r13
+ 38f:	4c 89 54 24 28       	mov    %r10,0x28(%rsp)
+ 394:	0f 1f 40 00          	nopl   0x0(%rax)
+  __asm__ volatile ("rdtsc" : "=a" (a), "=d" (d));
+ 398:	0f 31                	rdtsc
+            entries[found].fn(x, y, z, (uint16_t)N);
+        printf("Ran %s with N=%d for 1000 iterations\n", method, N);
+        free(x); free(y); free(z);
+        return 0;
+ 39a:	8b 4c 24 44          	mov    0x44(%rsp),%ecx
+ 39e:	48 8b 74 24 50       	mov    0x50(%rsp),%rsi
+ 3a3:	48 89 d3             	mov    %rdx,%rbx
+ 3a6:	49 89 c7             	mov    %rax,%r15
+ 3a9:	48 8b 54 24 48       	mov    0x48(%rsp),%rdx
+ 3ae:	48 8b 7c 24 58       	mov    0x58(%rsp),%rdi
+ 3b3:	48 8b 44 24 38       	mov    0x38(%rsp),%rax
+ 3b8:	ff d0                	call   *%rax
+ 3ba:	0f 31                	rdtsc
+  return (d<<32) | a;
+ 3bc:	48 c1 e2 20          	shl    $0x20,%rdx
+ 3c0:	48 c1 e3 20          	shl    $0x20,%rbx
+ 3c4:	48 09 c2             	or     %rax,%rdx
+ 3c7:	4c 09 fb             	or     %r15,%rbx
+      ts->diff += (out-ts->in);
+ 3ca:	48 89 d0             	mov    %rdx,%rax
+ 3cd:	48 29 d8             	sub    %rbx,%rax
+ 3d0:	49 01 c6             	add    %rax,%r14
+      if ((out-ts->in) > ts->max)
+ 3d3:	49 39 c5             	cmp    %rax,%r13
+ 3d6:	4c 0f 4c e8          	cmovl  %rax,%r13
+        printf("Ran %s with N=%d for 1000 iterations\n", method, N);
+ 3da:	41 83 ec 01          	sub    $0x1,%r12d
+ 3de:	75 b8                	jne    398 <main+0x398>
+    }
+
+    // CSV header
+    printf("method,N,avg_cycles,max_cycles\n");
+
+    // N values: powers of 2 from 16 to 32768
+ 3e0:	4c 8b 54 24 28       	mov    0x28(%rsp),%r10
+ 3e5:	4c 89 f1             	mov    %r14,%rcx
+ 3e8:	45 89 e9             	mov    %r13d,%r9d
+ 3eb:	bf 02 00 00 00       	mov    $0x2,%edi
+ 3f0:	48 b8 4b 59 86 38 d6 	movabs $0x346dc5d63886594b,%rax
+ 3f7:	c5 6d 34 
+ 3fa:	48 c1 f9 3f          	sar    $0x3f,%rcx
+ 3fe:	48 8d 35 00 00 00 00 	lea    0x0(%rip),%rsi        # 405 <main+0x405>
+ 405:	49 f7 ee             	imul   %r14
+ 408:	31 c0                	xor    %eax,%eax
+ 40a:	4c 89 54 24 38       	mov    %r10,0x38(%rsp)
+ 40f:	48 c1 fa 0b          	sar    $0xb,%rdx
+ 413:	49 89 d0             	mov    %rdx,%r8
+ 416:	49 8b 12             	mov    (%r10),%rdx
+ 419:	41 29 c8             	sub    %ecx,%r8d
+ 41c:	8b 4c 24 40          	mov    0x40(%rsp),%ecx
+ 420:	e8 00 00 00 00       	call   425 <main+0x425>
+ 425:	4c 8b 54 24 38       	mov    0x38(%rsp),%r10
+            if (strcmp(entries[e].name, method) == 0) { found = e; break; }
+ 42a:	49 83 c2 18          	add    $0x18,%r10
+ 42e:	4c 39 54 24 30       	cmp    %r10,0x30(%rsp)
+ 433:	0f 85 f6 fe ff ff    	jne    32f <main+0x32f>
+        }
+ 439:	4c 8b 64 24 20       	mov    0x20(%rsp),%r12
+ 43e:	4c 39 64 24 18       	cmp    %r12,0x18(%rsp)
+ 443:	74 11                	je     456 <main+0x456>
+        int found = -1;
+ 445:	41 8b 04 24          	mov    (%r12),%eax
+ 449:	49 83 c4 04          	add    $0x4,%r12
+ 44d:	89 44 24 40          	mov    %eax,0x40(%rsp)
+ 451:	e9 ac fe ff ff       	jmp    302 <main+0x302>
+    int test_sizes[] = {16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+    int n_sizes = sizeof(test_sizes) / sizeof(test_sizes[0]);
+
+    for (int si = 0; si < n_sizes; si++) {
+        int N = test_sizes[si];
+ 456:	48 8b 7c 24 58       	mov    0x58(%rsp),%rdi
+ 45b:	e8 00 00 00 00       	call   460 <main+0x460>
+
+ 460:	48 8b 7c 24 50       	mov    0x50(%rsp),%rdi
+ 465:	e8 00 00 00 00       	call   46a <main+0x46a>
+        for (int e = 0; e < n_entries; e++) {
+ 46a:	48 8b 7c 24 48       	mov    0x48(%rsp),%rdi
+ 46f:	e8 00 00 00 00       	call   474 <main+0x474>
+            if (N < entries[e].min_n) continue;
+ 474:	31 c0                	xor    %eax,%eax
+
+ 476:	48 8b 94 24 78 01 00 	mov    0x178(%rsp),%rdx
+ 47d:	00 
+ 47e:	64 48 2b 14 25 28 00 	sub    %fs:0x28,%rdx
+ 485:	00 00 
+ 487:	75 33                	jne    4bc <main+0x4bc>
+ 489:	48 8d 65 d8          	lea    -0x28(%rbp),%rsp
+ 48d:	5b                   	pop    %rbx
+ 48e:	41 5c                	pop    %r12
+ 490:	41 5d                	pop    %r13
+ 492:	41 5e                	pop    %r14
+ 494:	41 5f                	pop    %r15
+ 496:	5d                   	pop    %rbp
+ 497:	c3                   	ret
+  return __fprintf_chk (__stream, __USE_FORTIFY_LEVEL - 1, __fmt,
+ 498:	48 8b 0d 00 00 00 00 	mov    0x0(%rip),%rcx        # 49f <main+0x49f>
+ 49f:	ba 12 00 00 00       	mov    $0x12,%edx
+ 4a4:	be 01 00 00 00       	mov    $0x1,%esi
+ 4a9:	48 8d 3d 00 00 00 00 	lea    0x0(%rip),%rdi        # 4b0 <main+0x4b0>
+ 4b0:	e8 00 00 00 00       	call   4b5 <main+0x4b5>
+        return 1;
+ 4b5:	b8 01 00 00 00       	mov    $0x1,%eax
+ 4ba:	eb ba                	jmp    476 <main+0x476>
+
+ 4bc:	e8 00 00 00 00       	call   4c1 <componentwise_multiply_real_sse4_unroll4+0x51>

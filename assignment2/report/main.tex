@@ -1,0 +1,301 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[english]{babel}
+\usepackage[margin=1in, headheight=14pt]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{amsmath, amssymb, amsthm, mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xurl}
+\usepackage{seqsplit}
+\definecolor{codebackground}{RGB}{250, 250, 250}
+\definecolor{codegray}{RGB}{128, 128, 128}
+\definecolor{eurecomblue}{RGB}{0, 84, 159}
+\definecolor{lightgray}{RGB}{211, 211, 211}
+\usepackage{listings}
+\lstset{
+  backgroundcolor=\color{codebackground},
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  captionpos=b,
+  commentstyle=\color{codegray},
+  frame=single,
+  keepspaces=true,
+  keywordstyle=\color{eurecomblue},
+  numbers=left,
+  numbersep=5pt,
+  numberstyle=\tiny\color{codegray},
+  rulecolor=\color{lightgray},
+  showspaces=false,
+  showstringspaces=false,
+  showtabs=false,
+  tabsize=2,
+  xleftmargin=1em,
+  xrightmargin=1em,
+  language=C
+}
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=eurecomblue,
+  citecolor=eurecomblue,
+  urlcolor=eurecomblue,
+  pdftitle={Assignment 2: SIMD Programming},
+  pdfauthor={Vignesh Mohan}
+}
+\usepackage[most]{tcolorbox}
+\DeclareRobustCommand{\id}[1]{{\color{eurecomblue}\ttfamily\seqsplit{#1}}}
+\pdfstringdefDisableCommands{\def\id#1{#1}}
+\setlist{nosep}
+\setlength{\parskip}{0.6\baselineskip}
+
+\title{
+  \vspace*{\fill}
+  \includegraphics[width=0.5\textwidth]{EURECOM_logo_L.png}
+  \\[1cm]
+  {\Huge \textbf{Computational Methods}} \\[0.5cm]
+  {\Large \textbf{Assignment 2: SIMD Programming}} \\[0.2cm]
+  \vspace*{\fill}
+}
+
+\author{
+  \textbf{Vignesh Mohan} \\
+  \texttt{\small vignesh.mohan@eurecom.fr}
+}
+
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\newpage
+
+\section{Introduction}
+
+In this report, I investigate SIMD (Single Instruction, Multiple Data) optimization for a Q15 fixed-point componentwise vector multiplication, comparing scalar, compiler-auto-vectorized, and hand-written SIMD implementations across two architectures: x86 (Intel Xeon Gold 6154, Skylake-SP) and ARM (Apple M4, ARMv9.2-a).
+The operation under test computes $z[i] = (x[i] \times y[i]) \gg 15$ for vectors of 16-bit signed integers, which is identical to the Q15 multiplication used in the Assignment~1 FFT.
+
+On x86, I implement SSE4 (128-bit), AVX2 (256-bit), and AVX-512 (512-bit) versions using the SIMDe library for portability, ensuring that the same x86 intrinsic code compiles and runs on ARM via automatic translation to NEON. On ARM, I also implement native NEON intrinsic versions for direct comparison.
+All variants are tested with and without manual $4\times$ loop unrolling, across vector sizes from $N=16$ to $N=32768$.
+
+\begin{table}[H]
+  \centering
+  \caption{Test platforms}
+  \begin{tabular}{lll}
+    \toprule
+    & \textbf{x86} & \textbf{ARM} \\
+    \midrule
+    CPU & Intel Xeon Gold 6154 & Apple M4 \\
+    $\mu$arch & Skylake-SP & ARMv9.2-a \\
+    Clock & 3.0\,GHz & $\sim$4.0\,GHz \\
+    Cores & 36 (2 sockets) & 10 (4P + 6E) \\
+    L1d / L2 / L3 & 32\,KB / 1\,MB / 25\,MB & 128\,KB / 16\,MB / 32\,MB \\
+    SIMD & SSE4, AVX2, AVX-512 & NEON 128-bit \\
+    Compiler & \texttt{gcc}, \texttt{-Ofast} & \texttt{clang}, \texttt{-Ofast} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Each measurement reports the average over 10\,000 trials with 100 warm-up iterations.
+
+All implementations compute the same Q15 fixed-point componentwise multiply:
+\begin{lstlisting}
+z[i] = ((int32_t)x[i] * y[i]) >> 15;
+\end{lstlisting}
+The SIMD versions use \texttt{mulhrs\_epi16} (x86) or \texttt{vqrdmulhq\_s16} (NEON), which perform the same operation with rounding in a single instruction.
+
+The implementations span several variants: a scalar baseline (no auto-vectorization, processing one 16-bit element per iteration), a scalar version with compiler auto-vectorization (width and elements per iteration determined by the compiler), SSE4 (128-bit, 8~elements/iteration, portable via SIMDe), AVX2 (256-bit, 16~elements/iteration, portable via SIMDe), AVX-512 (512-bit, 32~elements/iteration, portable via SIMDe), and native NEON (128-bit, 8~elements/iteration, ARM-only).
+For SSE4, AVX2, AVX-512, and NEON, I also implement manually unrolled variants that process $4\times$ (and $8\times$ for NEON) vectors per loop iteration.
+
+\section{x86 Results (Intel Xeon)}
+
+\subsection{SIMD width scaling}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/xeon_all_methods.png}
+  \caption{Xeon x86 --- all SIMD methods, cycles vs.\ vector size.}
+  \label{fig:xeon_all}
+\end{figure}
+
+Figure~\ref{fig:xeon_all} shows the cycle count for all implementations on the Xeon. At small-to-moderate $N$, where the bottleneck is instruction throughput rather than data supply (i.e.\ the kernel is \emph{compute-bound}), the curves separate clearly by SIMD width.
+Scalar (no auto-vec) is the slowest, scaling linearly up to $\sim$53\,500 cycles at $N=32768$. The auto-vectorized scalar with \texttt{-Ofast} matches SSE4 closely, which disassembly analysis (Section~\ref{sec:disasm}) confirms is \texttt{gcc} promoting the loop to 256-bit AVX2 instructions.
+
+SSE4 provides an $\sim$$8\times$ speedup over true scalar at $N=1024$, AVX2 roughly doubles that again, and AVX-512 adds another $\sim$$1.2$--$1.4\times$ at moderate $N$. Manual $4\times$ unrolling is most effective at small-to-mid $N$ where loop overhead forms a significant fraction of the total execution time, showing diminishing returns for large vectors.
+
+At $N = 32768$, the curves converge noticeably. AVX-512 (5\,263 cycles) is only $\sim$$1.6\times$ faster than SSE4 (8\,296 cycles), far less than the $4\times$ ratio their vector widths suggest.
+I find that the bottleneck shifts from instruction throughput to data supply at larger vector sizes, a limitation I quantify via cache simulation in Section~\ref{sec:cache}.
+
+
+
+The speedup at $N=32768$ is well below what SIMD width alone would predict.
+The working set per call is $3N \times 2$ bytes (three \texttt{int16\_t} arrays $x$, $y$, $z$). At $N=4096$ that's 24\,KB, fitting comfortably in the Xeon's 32\,KB L1d. At $N=8192$ it grows to 48\,KB and spills into L2, and the SSE4/AVX-512 speedup ratio collapses from $4.1\times$ to $1.7\times$ in a single doubling step.
+By $N=32768$ the working set is 192\,KB (well past L1d, still inside the 1\,MB L2) and the curves have largely converged. L1$\to$L2 bandwidth is the new ceiling, and wider SIMD can't push past it.
+
+\subsection{Cache behaviour}
+\label{sec:cache}
+
+To quantify the data supply bottleneck, I use \texttt{valgrind~--tool=callgrind} to simulate the CPU's cache hierarchy and trace memory references.
+I run it on the scalar, SSE4, and AVX2 implementations at $N=32768$ (1000 iterations; compiled with \texttt{-mno-avx512f~-Ofast} to disable native AVX-512 so each method is compiled cleanly without the compiler intermixing 512-bit instructions).
+In the table below, \texttt{D1} denotes the L1 data cache and \texttt{LL} the last-level (L3) cache.
+
+\begin{table}[H]
+  \centering
+  \caption{Callgrind cache simulation at $N=32768$}
+  \small
+  \begin{tabular}{lrrr}
+    \toprule
+    & \textbf{Scalar} & \textbf{SSE4 128-bit} & \textbf{AVX2 256-bit} \\
+    \midrule
+    Instruction refs & 262\,M & 24.9\,M & 12.6\,M \\
+    Data refs & 98.4\,M & 12.4\,M & 6.2\,M \\
+    D1 misses & 3.08\,M & 3.08\,M & 3.08\,M \\
+    LL misses & 6.6\,K & 6.6\,K & 6.6\,K \\
+    D1 miss rate & 3.1\% & 24.9\% & 49.5\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The instruction count scales almost perfectly with SIMD width: $262\text{M} \to 24.9\text{M}$ ($10.5\times$ reduction for scalar$\to$SSE4), then $24.9\text{M} \to 12.6\text{M}$ ($2\times$ for SSE4$\to$AVX2). The $10.5\times$ rather than $8\times$ scalar$\to$SSE4 ratio is likely because the scalar implementation also incurs loop overhead instructions that SSE4 eliminates.
+
+I note that D1 cache misses remain perfectly identical (3.08\,M) across all methods. This indicates that the fundamental memory access pattern is unchanged regardless of how many elements are processed per instruction.
+All three methods read the same three arrays sequentially, so the same cache lines are loaded in the same order; SIMD width changes the compute density, not the addresses accessed. LL misses are near zero ($\sim$6.6\,K), confirming the 192\,KB working set fits within L2 (1\,MB per core). The D1 miss rate \emph{increases} with SIMD width (3.1\% $\to$ 24.9\% $\to$ 49.5\%) because the absolute miss count is fixed while total data references shrink.
+
+At large $N$, performance is restricted by L1$\to$L2 bandwidth. Wider SIMD computes each element faster, but requires the identical number of L2 cache fills, leading to the aforementioned bandwidth limitation.
+
+\section{ARM Results (Apple M4)}
+
+\subsection{Native NEON performance}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/m4_neon_native.png}
+  \caption{Apple M4 --- native NEON performance scaling.}
+  \label{fig:m4_neon}
+\end{figure}
+
+Figure~\ref{fig:m4_neon} shows the performance of native NEON implementations on the M4. The true scalar baseline (with \texttt{\#pragma clang optimize off}) scales linearly up to $\sim$31\,000 ticks at $N=32768$, while NEON achieves $\sim$1\,000 ticks, yielding a $\sim$$31\times$ speedup.
+
+Manual unrolling provides a measurable advantage: NEON $4\times$ unroll is $1.25$--$1.75\times$ faster than basic NEON across the range $N \geq 2048$, while $8\times$ unroll yields similar performance to $4\times$ at moderate $N$, with $4\times$ slightly better at the largest sizes ($N=32768$: 740 vs.\ 771 ticks). The M4 processor's out-of-order execution capabilities allow it to identify and exploit parallelism between independent iterations. $4\times$ unrolling exposes sufficient instruction-level parallelism to saturate the load/store units, rendering $8\times$ unrolling unnecessary.
+
+\subsection{SIMDe translation quality}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/m4_simde_quality.png}
+  \caption{Apple M4 --- SIMDe-translated x86 intrinsics vs.\ native NEON.}
+  \label{fig:m4_simde}
+\end{figure}
+
+SIMDe translates SSE4 and AVX2 x86 intrinsics to NEON with essentially zero overhead. The SIMDe SSE4 and AVX2 curves overlap completely with the scalar auto-vectorized baseline, and native NEON sits right on top of them. At $N=32768$, all 128-bit methods converge to $\sim$1\,030 ticks.
+
+This makes sense because SSE4's \texttt{\_mm\_mulhrs\_epi16} maps directly to NEON's \texttt{vqrdmulhq\_s16}. They both are 128-bit, 8-element saturating multiply-high operations. AVX2's 256-bit version is emulated as two sequential 128-bit NEON operations, which is the best possible translation since the M4 has no 256-bit datapath.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/m4_avx512_emulation.png}
+  \caption{Apple M4 --- AVX-512 emulation overhead via SIMDe.}
+  \label{fig:m4_avx512}
+\end{figure}
+
+AVX-512 emulation via SIMDe exhibits drastically lower performance (Figure~\ref{fig:m4_avx512}). At $N=32768$, AVX-512 takes $\sim$101\,000 ticks vs.\ $\sim$1\,000 for AVX2, incurring a $\sim$$100\times$ penalty. SIMDe decomposes each 512-bit operation into multiple 128-bit NEON operations, and the emulation overhead (extra loads, stores, shuffles) dominates. SIMDe portability is highly effective when the target SIMD width is equal to or wider than the source, but incurs severe penalties when emulating wider-than-native widths.
+
+\section{Compiler Optimization vs.\ Hand-Written SIMD}
+
+Modern compilers can auto-vectorize loops, raising the question of which optimization level activates this feature and how the result compares to hand-written code. I compile the identical source code from \texttt{-O1} through \texttt{-Ofast}, utilizing the hand-written SSE4 intrinsic at \texttt{-Ofast} as a fixed reference point.
+
+\subsection{x86 (Intel Xeon)}
+\label{sec:xeon_opts}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/xeon_compiler_opts.png}
+  \caption{Xeon x86 --- scalar auto-vectorized code at different optimization levels, compared to SSE4 intrinsics at \texttt{-Ofast}.}
+  \label{fig:xeon_opts}
+\end{figure}
+
+I compile \texttt{lab2.c} with \texttt{gcc} at \texttt{-O1}, \texttt{-O2}, \texttt{-O3}, \texttt{-O2 -funroll-loops}, and the default \texttt{-Ofast}. Figure~\ref{fig:xeon_opts} plots the scalar auto-vectorized performance at each level against the SSE4 intrinsic as a reference.
+
+At \texttt{-O1} and \texttt{-O2}, the auto-vectorized scalar performs almost identically and is significantly slower than SSE4. At $N=32768$, \texttt{-O1} gives 53\,362 cycles and \texttt{-O2} gives 47\,056, while SSE4 operates at 8\,296.
+This indicates that \texttt{gcc}'s loop vectorizer is not active at \texttt{-O2}. Adding \texttt{-funroll-loops} to \texttt{-O2} improves performance marginally (40\,042 cycles) but fails to trigger vectorization.
+
+The transition occurs at \texttt{-O3} when \texttt{gcc}'s loop vectorizer activates, dropping the auto-vectorized scalar execution to 10\,735 cycles.
+At the same optimization level, the hand-written SSE4 intrinsic achieves 10\,010 cycles, indicating the auto-vectorized code is very close to its hand-written equivalent at \texttt{-O3}.
+The remaining gap to the \texttt{-Ofast} SSE4 reference (8\,296) is attributable to the additional optimizations \texttt{-Ofast} enables beyond \texttt{-O3}.
+Advancing to \texttt{-Ofast} (which adds \texttt{-ffast-math} and relaxes strict IEEE compliance) brings the auto-vectorized scalar to 8\,745 cycles, closely matching SSE4 (8\,296).
+
+
+
+On x86, the threshold for effective auto-vectorization sits between \texttt{-O2} and \texttt{-O3} when using \texttt{gcc}. At \texttt{-Ofast}, the compiler yields code matching hand-written SSE4 intrinsics. However, it fails to automatically target AVX2 or AVX-512 widths; hand-written intrinsics remain necessary for those formats.
+
+\subsection{ARM (Apple M4)}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/m4_compiler_opts.png}
+  \caption{Apple M4 --- scalar auto-vectorized code at \texttt{-O1} vs.\ \texttt{-O2}, compared to NEON intrinsics.}
+  \label{fig:m4_opts}
+\end{figure}
+
+I compile \texttt{lab2\_neon.c} with \texttt{clang} under six optimization configurations (\texttt{-O1}, \texttt{-O2}, \texttt{-O3}, \texttt{-Ofast}, \texttt{-O2 -funroll-loops}, \texttt{-O3 -funroll-loops}). The result (Figure~\ref{fig:m4_opts}) demonstrates that \texttt{clang} at \texttt{-O2} or higher produces auto-vectorized code matching hand-written NEON intrinsics closely.
+At $N=32768$, the auto-vectorized scalar takes 1\,030 ticks, matching the 1\,030 ticks of NEON exactly. At \texttt{-O1}, auto-vectorization is disabled and scalar performance falls $\sim$$9\times$ worse (9\,345 ticks).
+
+
+
+I observe no measurable benefit from the \texttt{-funroll-loops} flag on the M4. The compiler's default unrolling strategy proves sufficient. The auto-vectorization threshold resides between \texttt{-O1} and \texttt{-O2} for \texttt{clang}, one level earlier than \texttt{gcc} on x86 (between \texttt{-O2} and \texttt{-O3}).
+
+Note that \texttt{clang} ignores the \texttt{\_\_attribute\_\_((optimize("no-tree-vectorize")))} attribute (which is GCC-specific). Consequently, the ``scalar (no auto-vec)'' baseline in the M4 benchmarks is auto-vectorized unless \texttt{\#pragma clang optimize off} is actively utilized.
+
+\subsection{Takeaway}
+
+On both platforms, the compiler's loop vectorizer can match hand-written 128-bit SIMD intrinsics for this simple loop pattern. The main value of hand-written intrinsics is targeting wider widths (AVX2, AVX-512) that the compiler does not choose by default, and ensuring predictable performance regardless of optimization flags.
+
+\section{Cross-Platform Comparison}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plots/cross_platform_ns.png}
+  \caption{Cross-platform comparison --- wall-clock time in nanoseconds.}
+  \label{fig:cross_plat}
+\end{figure}
+
+Figure~\ref{fig:cross_plat} compares the two platforms using wall-clock nanoseconds (the only directly comparable metric, since the cycle counters tick at different frequencies). At moderate $N$, the M4's NEON 128-bit performance is competitive with the Xeon's SSE4, reflecting the M4's higher clock frequency and wider out-of-order execution. The Xeon pulls ahead with AVX-512 for mid-range $N$, but at large $N$ the gap narrows as both platforms shift toward bandwidth-limited operation.
+
+\begin{table}[H]
+  \centering
+  \caption{Wall-clock time comparison (ns) at $N=32768$}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Method} & \textbf{Xeon} & \textbf{M4} \\
+    \midrule
+    Best 128-bit (SSE4 / NEON) & 2\,778 & 1\,005 \\
+    Best overall & 1\,766 (AVX-512) & 740 (NEON $4\times$) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The M4 is faster in wall-clock time at both 128-bit and best-case configurations. This is partly due to the higher clock frequency ($\sim$4\,GHz vs.\ 3\,GHz) and partly due to the M4's significantly larger L1d cache (128\,KB vs.\ 32\,KB): at $N=32768$ the working set (192\,KB) overflows both L1d caches, but only by $1.5\times$ on the M4 vs.\ $6\times$ on the Xeon, so the M4 sustains better L1 hit rates and incurs fewer stalls waiting on L2. So it's really more of a system comparison than a SIMD one, but it shows how clock speed and cache size end up mattering as much as the SIMD width itself.
+
+\section{Disassembly Analysis}
+\label{sec:disasm}
+
+I inspect the generated assembly via \texttt{objdump -d -S} for both AVX-512-enabled and AVX2-only builds on the Xeon.
+
+With \texttt{-mavx512f -mavx512bw}, the AVX-512 functions deploy \texttt{zmm} registers. These are the 512-bit registers introduced by AVX-512, each holding 32 \texttt{int16\_t} values, alongside the native \texttt{vpmulhrsw} instruction, which computes the full Q15 multiply-and-shift in a single step (32 elements per instruction). Without AVX-512 (\texttt{-mno-avx512f}), SIMDe emulates AVX-512 utilizing pairs of \texttt{ymm} operations (the 256-bit AVX2 registers). This inflates the disassembly output by $\sim$$1.7\times$ ($87$\,KB vs.\ $51$\,KB) due to the emulation sequence.
+
+I also notice that the scalar auto-vectorized version under \texttt{gcc -Ofast} promotes the loop to 256-bit AVX2 automatically, but utilizes a multi-instruction sequence: \texttt{vpmulhw} (the high 16 bits of each product) plus \texttt{vpmullw} (the low 16 bits) alongside pack and shift steps to reconstruct the $\gg 15$ operation that \texttt{vpmulhrsw} implements directly. Despite employing 256-bit \texttt{ymm} registers, this sequence demands more instructions per element than the hand-written intrinsics. This discrepancy elucidates why \texttt{gcc}'s auto-vectorized output aligns with SSE4 intrinsic performance but falls short of the true AVX2 intrinsic throughput.
+
+\section{Conclusion}
+
+SIMD instructions yield substantial performance gains when the kernel is compute-bound. However, once $N$ expands beyond the L1d cache capacity, memory bandwidth constraints limit the achievable throughput, causing performance across disparate SIMD widths to converge.
+Auto-vectorization proves highly effective; \texttt{gcc -Ofast} achieves parity with SSE4, and \texttt{clang -O2} matches NEON. Consequently, hand-written intrinsics are only necessary to exploit wider AVX2/AVX-512 hardware that the compiler does not automatically target.
+Finally, cross-architecture frameworks like SIMDe excel when the target SIMD width matches or exceeds the original instruction width, but introduce prohibitive emulation overhead when mapping down to narrower hardware.
+
+\end{document}

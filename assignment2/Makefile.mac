@@ -1,0 +1,11 @@
+CC = gcc
+
+CFLAGS = -Wall -march=native -Ofast
+
+all: lab2_mac
+
+lab2_mac: src/lab2_neon.c
+	$(CC) $(CFLAGS) -o lab2_mac src/lab2_neon.c
+
+clean:
+	rm -f lab2_mac

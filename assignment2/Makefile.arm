@@ -1,0 +1,14 @@
+CC = gcc
+
+CFLAGS = -Wall  -gdwarf-2 -lgcc -lrt -march=native -O3
+
+all: lab2
+
+src/lab2.o: src/lab2.c
+	$(CC) -c $(CFLAGS) -o $@ $<
+
+lab2: src/lab2.o
+	$(CC) src/lab2.o -o lab2
+
+clean:
+	rm -f src/*.o lab2

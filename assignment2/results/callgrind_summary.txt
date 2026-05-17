@@ -1,0 +1,36 @@
+Callgrind Cache Simulation Summary
+===================================
+Build: gcc -mno-avx512f -Ofast (SIMDe emulates AVX-512 via AVX2)
+Workload: 1000 iterations, N=32768
+Data footprint: 3 arrays × 32768 × 2 bytes = 192KB
+
+--- SCALAR (PID 6961) ---
+I refs:      262,469,262
+D refs:       98,379,689  (65,587,684 rd + 32,792,005 wr)
+D1 misses:    3,079,968   ( 2,051,238 rd +  1,028,730 wr)
+LLd misses:       6,626   (       933 rd +      5,693 wr)
+D1 miss rate:       3.1%
+LLd miss rate:      0.0%
+
+--- SSE4 128-bit (PID 7332) ---
+I refs:       24,901,346
+D refs:       12,363,712  (8,243,704 rd + 4,120,008 wr)
+D1 misses:    3,079,969   (2,051,239 rd + 1,028,730 wr)
+LLd misses:       6,627   (      934 rd +     5,693 wr)
+D1 miss rate:      24.9%
+LLd miss rate:      0.1%
+
+--- AVX2 256-bit (PID 7703) ---
+I refs:       12,614,400
+D refs:        6,219,726  (4,147,716 rd + 2,072,010 wr)
+D1 misses:    3,079,969   (2,051,239 rd + 1,028,730 wr)
+LLd misses:       6,627   (      934 rd +     5,693 wr)
+D1 miss rate:      49.5%
+LLd miss rate:      0.1%
+
+Key observations:
+- Instructions scale with SIMD width: 262M → 25M (10.5x) → 12.6M (2x)
+- D1 cache misses IDENTICAL across all (3.08M) — same data access pattern
+- LL (L3) misses near zero (~7K) — working set fits in L2 (1MB)
+- D1 miss rate increases with SIMD width because fewer total ops, same misses
+- At large N, performance is memory-bound (L1→L2 bandwidth limited)
