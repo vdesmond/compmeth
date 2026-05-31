@@ -1,0 +1,30 @@
+### iter 1
+Full pipeline:  0.681632 ms
+Conv only:      0.382720 ms
+Mul only:       0.228896 ms
+CPU float:      6.420000 ms
+
+### iter 2
+Full pipeline:  0.682624 ms
+Conv only:      0.381888 ms
+Mul only:       0.230848 ms
+CPU float:      6.383361 ms
+
+### iter 3
+Full pipeline:  0.686112 ms
+Conv only:      0.383776 ms
+Mul only:       0.229024 ms
+CPU float:      6.681344 ms
+
+### iter 4
+Full pipeline:  0.682304 ms
+Conv only:      0.381664 ms
+Mul only:       0.229152 ms
+CPU float:      6.605792 ms
+
+### iter 5
+Full pipeline:  0.686720 ms
+Conv only:      0.382560 ms
+Mul only:       0.229312 ms
+CPU float:      6.475649 ms
+

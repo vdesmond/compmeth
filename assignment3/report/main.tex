@@ -1,0 +1,537 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[english]{babel}
+\usepackage[margin=1in, headheight=14pt]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{amsmath, amssymb, amsthm, mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xurl}
+\usepackage{seqsplit}
+\definecolor{codebackground}{RGB}{250, 250, 250}
+\definecolor{codegray}{RGB}{128, 128, 128}
+\definecolor{eurecomblue}{RGB}{0, 84, 159}
+\definecolor{lightgray}{RGB}{211, 211, 211}
+\usepackage{listings}
+\lstset{
+  backgroundcolor=\color{codebackground},
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  captionpos=b,
+  commentstyle=\color{codegray},
+  frame=single,
+  keepspaces=true,
+  keywordstyle=\color{eurecomblue},
+  numbers=left,
+  numbersep=5pt,
+  numberstyle=\tiny\color{codegray},
+  rulecolor=\color{lightgray},
+  showspaces=false,
+  showstringspaces=false,
+  showtabs=false,
+  tabsize=2,
+  xleftmargin=1em,
+  xrightmargin=1em,
+  language=C
+}
+\lstdefinelanguage{CUDA}{
+  language=C,
+  morekeywords={__global__, __device__, __host__, __shared__,
+                cudaMalloc, cudaFree, cudaMemcpy, cudaDeviceSynchronize,
+                cudaEventCreate, cudaEventRecord, cudaEventElapsedTime,
+                cudaEventDestroy, cudaGetLastError, cudaSuccess,
+                threadIdx, blockIdx, blockDim, gridDim,
+                __half2, __hfma2, __floats2half2_rn, __float2half2_rn,
+                int32_t, int16_t, uint32_t, uint16_t,
+                cudaError_t, cudaEvent_t}
+}
+\usepackage{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=eurecomblue,
+  citecolor=eurecomblue,
+  urlcolor=eurecomblue,
+  pdftitle={Assignment 3: GPU Programming with CUDA},
+  pdfauthor={Vignesh Mohan}
+}
+\usepackage[most]{tcolorbox}
+\newtcolorbox{tpquestion}[1][]{%
+  colback=white,
+  colframe=eurecomblue,
+  coltitle=white,
+  fonttitle=\bfseries,
+  title=Question #1,
+  arc=0mm,
+  enhanced,
+  attach boxed title to top left={yshift=-2mm, xshift=2mm},
+  boxed title style={colback=eurecomblue, colframe=eurecomblue},
+  breakable,
+  before skip=1em,
+  after skip=1em
+}
+\DeclareRobustCommand{\id}[1]{{\color{eurecomblue}\ttfamily\seqsplit{#1}}}
+\pdfstringdefDisableCommands{\def\id#1{#1}}
+\setlist{nosep}
+\setlength{\parskip}{0.6\baselineskip}
+
+\title{
+  \vspace*{\fill}
+  \includegraphics[width=0.5\textwidth]{EURECOM_logo_L.png}
+  \\[1cm]
+  {\Huge \textbf{Computational Methods}} \\[0.5cm]
+  {\Large \textbf{Assignment 3: GPU Programming with CUDA}} \\[0.2cm]
+  \vspace*{\fill}
+}
+
+\author{
+  \textbf{Vignesh Mohan} \\
+  \texttt{\small vignesh.mohan@eurecom.fr}
+}
+
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+\newpage
+
+\section{Introduction}
+
+In this report, I investigate GPU programming with CUDA by implementing and analyzing three programs of increasing complexity: a minimal \texttt{hello.cu} kernel, a 32-bit integer vector multiplier (\texttt{multiply32.cu}), and a Q15 multiply pipeline using packed \texttt{\_\_half2} FP16 arithmetic (\texttt{q15\_half2.cu}).
+
+I evaluate the implementations for the impact of grid configuration and problem size, comparing GPU execution time against a scalar CPU baseline (\texttt{-Ofast}). Furthermore, I profile the kernels using Nsight Systems (\texttt{nsys}) and Nsight Compute (\texttt{ncu}) to analyze memory bandwidth, SM occupancy, and launch overheads. All device code was compiled with CUDA 12.8 targeting compute capability 9.0 (\texttt{nvcc -arch=sm90}).
+
+\section{First CUDA Program: \texttt{hello.cu}}
+
+The first task is to verify basic GPU execution using \texttt{hello.cu}, a minimal CUDA program that launches a kernel with no arguments and prints from every thread.
+
+\begin{lstlisting}[language=CUDA]
+__global__ void helloFromGPU() {
+    printf("Hello from GPU thread %d\n", threadIdx.x);
+}
+
+int main() {
+    helloFromGPU<<<1, 10>>>();
+    cudaDeviceSynchronize();
+    return 0;
+}
+\end{lstlisting}
+
+The \id{\_\_global\_\_} qualifier designates \id{helloFromGPU} as a kernel executed on the GPU and launched from the host. The launch configuration \texttt{<<<1, 10>>>} specifies one block containing ten threads. Each thread executes the kernel independently, identified by its \id{threadIdx.x}. Because kernel launches are asynchronous, \id{cudaDeviceSynchronize()} is required to block the host CPU until the GPU completes execution and without it, the program would exit before the \id{printf} output is flushed.
+
+Running \texttt{./hello} on the GH200 yields the expected output:
+
+\begin{lstlisting}[language={}]
+Hello from GPU thread 0
+Hello from GPU thread 1
+Hello from GPU thread 2
+Hello from GPU thread 3
+Hello from GPU thread 4
+Hello from GPU thread 5
+Hello from GPU thread 6
+Hello from GPU thread 7
+Hello from GPU thread 8
+Hello from GPU thread 9
+\end{lstlisting}
+
+The threads print sequentially because all ten threads fall within a single 32-thread warp. Warps execute in lockstep, and the hardware serializes their \id{printf} calls in thread-ID order. For launches spanning multiple warps, the execution order is not guaranteed and the output would interleave unpredictably.
+
+% ============================================================
+%  Section 3 -- multiply32.cu baseline
+% ============================================================
+\section{Baseline GPU Kernel: \texttt{multiply32.cu}}
+
+The next program is an element-wise 32-bit integer multiply over two input vectors of length $N$. This kernel serves as the baseline for the performance study.
+
+\subsection{The kernel}
+
+\begin{lstlisting}[language=CUDA]
+__global__ void multiply(const int32_t *a, const int32_t *b, int32_t *c, int N) {
+    int i = threadIdx.x + blockDim.x * blockIdx.x;
+    if (i < N) c[i] = (int32_t)(a[i] * b[i]);
+}
+\end{lstlisting}
+
+The kernel executes in parallel across the grid, with each thread computing a single output element.
+
+\begin{tpquestion}[1 -- Thread organization]
+  Explain the organization of the threads, i.e.\ how they partition the overall job.
+\end{tpquestion}
+
+CUDA arranges threads in a two-level hierarchy: blocks and grids. A block is a group of threads co-scheduled onto a single SM, while a grid is the collection of all blocks launched by a single kernel call. The kernel is launched from the host as follows:
+\begin{lstlisting}[language=CUDA]
+int numBlocks = (N + threadsPerBlock - 1) / threadsPerBlock;
+multiply<<<numBlocks, threadsPerBlock>>>(dA, dB, dC, N);
+\end{lstlisting}
+Each thread uses two built-in variables to determine its position: \id{threadIdx.x} (its index within the block, from $0$ to \id{blockDim.x}$-1$) and \id{blockIdx.x} (the block's index within the grid). The global index is computed as:
+\begin{lstlisting}[language=CUDA]
+int i = threadIdx.x + blockDim.x * blockIdx.x;
+\end{lstlisting}
+This formula ensures every thread receives a unique, non-overlapping index $i$. If $N$ is not a clean multiple of \id{threadsPerBlock}, the ceiling division allocates an extra block. The condition \id{if (i < N)} handles this by preventing out-of-range threads in the final block from performing any (unintended) memory accesses.
+
+\subsection{Host setup and data transfer}
+
+The host code allocates device buffers, copies input vectors, launches the kernel, and retrieves the results.
+
+\begin{lstlisting}[language=CUDA]
+checkCuda(cudaMalloc(&dA, bytes), "cudaMalloc(dA)");
+checkCuda(cudaMalloc(&dB, bytes), "cudaMalloc(dB)");
+checkCuda(cudaMalloc(&dC, bytes), "cudaMalloc(dC)");
+
+checkCuda(cudaMemcpy(dA, hA, bytes, cudaMemcpyHostToDevice), "H2D dA");
+checkCuda(cudaMemcpy(dB, hB, bytes, cudaMemcpyHostToDevice), "H2D dB");
+\end{lstlisting}
+
+For the input data, I use a deterministic pattern of negative values to easily detect sign-handling issues:
+\begin{lstlisting}[language=CUDA]
+hA[i] = (int32_t)((i % 251) - 125);      // range is [-125, 125]
+hB[i] = (int32_t)(((i * 3) % 257) - 128); // range is [-128, 128]
+\end{lstlisting}
+Coprime moduli provide different periodicities, and the values remain small enough to avoid overflow during multiplication.
+
+\begin{tpquestion}[2 -- Memory location and the GH200 shared address space]
+  Where is the memory for \id{a, b, c} allocated (look up \id{cudaMalloc})? On a platform like
+  GH200 which has shared memory between GPU and CPU, what do you think the consequences are
+  about accessing this memory from the CPU?
+\end{tpquestion}
+
+\id{cudaMalloc} allocates device memory physically located on the GPU. However, because the CPU and GPU share a cache-coherent interconnect that creates a unified address space, I find that I can safely dereference a pointer returned by \id{cudaMalloc} from the CPU without triggering a segmentation fault.
+
+However, cache coherence does not eliminate the physical cost of data movement. Accessing GPU memory from the CPU over the interconnect is significantly slower than accessing local CPU memory. Conversely, if the GPU streams arrays stored in CPU memory, the SMs stall waiting on interconnect bandwidth, which is much lower than native GPU memory bandwidth. For dense, streaming workloads like vector multiplication, explicitly staging data in GPU memory via \id{cudaMemcpy} remains the most performant approach. The unified memory model is generally most beneficial for irregular workloads where access patterns are difficult to predict.
+
+\subsection{Timing with CUDA events}
+\label{sec:timing}
+
+To measure kernel execution time without host-side OS scheduling jitter, I use \id{cudaEvent\_t}:
+
+\begin{lstlisting}[language=CUDA]
+cudaEventRecord(start);
+multiply<<<numBlocks, threadsPerBlock>>>(dA, dB, dC, N);
+cudaGetLastError();
+cudaDeviceSynchronize();
+cudaEventRecord(stop);
+cudaEventSynchronize(stop);
+cudaEventElapsedTime(&gpuMs, start, stop);
+\end{lstlisting}
+
+This records timestamps directly in the GPU's command queue. Note that placing \id{cudaEventRecord(stop)} after \id{cudaDeviceSynchronize()} includes the host-to-device round-trip latency in the measurement (yielding $\sim$531\,$\mu$s for $N=16{,}777{,}216$, compared to the 469\,$\mu$s pure kernel duration reported by \texttt{nsys}). While placing the stop event before synchronization is strictly more accurate, the difference is negligible for large $N$, so the current layout is maintained.
+
+
+To validate the kernel, the output is compared element-by-element against a scalar CPU reference. As integer multiplication is exact, the results match perfectly across all tested problem sizes ($N=256$ to $33{,}554{,}432$).
+
+\section{Performance Study}
+
+To evaluate GPU acceleration, I analyze the impact of launch configuration (threads per block) and problem size ($N$). The CPU reference is a scalar loop compiled with \texttt{-Ofast} and timed using \id{clock\_gettime(CLOCK\_MONOTONIC)}.
+
+\subsection{Compiler optimization on the CPU side}
+
+To ensure a fair baseline, the CPU code must be appropriately optimized. I compared the \texttt{-O0} (no optimization) and \texttt{-Ofast} builds at $N=16{,}777{,}216$ and 256 threads/block:
+
+\begin{table}[H]
+  \centering
+  \caption{Effect of host compiler optimization on CPU time ($N = 16{,}777{,}216$, 256 threads/block)}
+  \begin{tabular}{lrrr}
+    \toprule
+    \textbf{Build flag} & \textbf{GPU (ms)} & \textbf{CPU (ms)} & \textbf{Speedup} \\
+    \midrule
+    \texttt{-Xcompiler -O0} (no opt)       & 0.536 & 39.54 & $73.7\times$ \\
+    \texttt{-Xcompiler -Ofast} (NEON vec)  & 0.531 & 19.26 & $36.3\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The CPU time halves under \texttt{-Ofast} due to auto-vectorization on the CPU's SIMD units. Thus, I use the \texttt{-Ofast} baseline to avoid comparing a tuned GPU implementation against unoptimized CPU code.
+
+\subsection{Sweep over threads per block}
+
+To find the optimal block configuration, I sweep the thread count per block from 32 to 1024 while fixing $N=16{,}777{,}216$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plot_time_vs_threads.png}
+  \caption{GPU kernel time vs.\ threads/block for the int32 baseline kernel ($N = 16{,}777{,}216$, \texttt{-Ofast}).}
+  \label{fig:thread_sweep}
+\end{figure}
+
+The speedup curve demonstrates a clear peak. At 32 threads per block, the SMs are unable to hide memory latency because each block only provides a single resident warp, yielding a minimal speedup of $\sim$$13.0\times$. So the optimal configuration is \textit{128 threads/block}, which achieves the maximum speedup of $\sim$$37.6\times$. Beyond 128, performance degrades slightly due to increased register pressure reducing the number of concurrent blocks. I will primarily use the 128 threads/block configuration moving forward.
+
+\subsection{Sweep over problem size}
+
+The next key metric is the CPU-GPU crossover point. I sweep $N$ logarithmically from $1024$ up to $33{,}554{,}432$ at a fixed 256 threads/block (which I hold constant across all $N$ sweeps in this report).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plot_time_vs_N_gpu_cpu.png}
+  \caption{GPU and CPU time vs.\ $N$ (256 threads/block, log--log scale).}
+  \label{fig:n_sweep_time}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plot_speedup_vs_N.png}
+  \caption{GPU speedup over CPU (\texttt{-Ofast}) vs.\ $N$.}
+  \label{fig:n_sweep_speedup}
+\end{figure}
+
+
+The results exhibit two distinct regimes. For small $N$ ($\leq 100{,}000$), the GPU execution time remains constant at $\sim$0.09\,ms due to kernel launch overhead, while the CPU executes the loop in microseconds. In this regime, the CPU significantly outperforms the GPU (e.g., at $N=16{,}384$, the GPU is $25\times$ slower).
+
+The crossover point occurs between $N=65{,}536$ and $N=262{,}144$. Beyond this point, the kernel is bandwidth-bound, and the GPU execution time scales linearly with $N$. The CPU also scales linearly but at a steeper slope, widening the performance gap. At $N=33{,}554{,}432$, the GPU achieves a \textit{$39.6\times$ speedup}. The speedup curve continues to climb, indicating that the GPU's memory bandwidth is not fully saturated even at the largest tested size.
+
+\section{Profiling with the Nsight Tools}
+\label{sec:profiling}
+
+\begin{tpquestion}[3 -- Profiling Nsight tools and GPU utilization]
+  Look up the tools \texttt{nsys} and \texttt{ncu}. What do they measure, and what can you
+  learn about kernel timing and GPU utilization from each?
+\end{tpquestion}
+
+Nsight Systems (\texttt{nsys}) is a system-wide profiler that generates a timeline of CPU-GPU interactions. It traces CUDA API calls, memory transfers, and kernel executions with minimal overhead. It is used to identify host-side bottlenecks and measure absolute wall-clock durations.
+
+Nsight Compute (\texttt{ncu}) is a kernel-level profiler. It replays a single kernel multiple times to collect detailed hardware performance metrics, such as SM occupancy, memory throughput, instruction stalls, and warp efficiency. Because of the replay mechanism, it incurs high profiling overhead and is strictly for deep kernel analysis.
+
+\subsection{Nsight Systems (\texttt{nsys})}
+\label{sec:nsys}
+
+The profile is captured using \texttt{nsys} without CPU sampling to minimize overhead:
+\begin{lstlisting}[language=bash]
+nsys profile --trace=cuda,nvtx --sample=none --cpuctxsw=none \
+  --force-overwrite true -o results/nsys_multiply32_n16777216 \
+  ./multiply32_ofast 16777216 256 baseline
+\end{lstlisting}
+
+The resulting API and kernel summaries at $N=16{,}777{,}216$ are as follows:
+
+\begin{table}[H]
+  \centering
+  \caption{CUDA API breakdown from nsys (\id{multiply32\_ofast}, $N = 16{,}777{,}216$)}
+  \begin{tabular}{lr}
+    \toprule
+    \textbf{API call} & \textbf{Total time} \\
+    \midrule
+    \id{cudaMalloc} (3 calls)    & 167\,778\,$\mu$s \quad(one-time allocator cost) \\
+    \id{cudaMemcpy} (3 calls)    & 4\,528\,$\mu$s \quad(H$\to$D$\times$2 + D$\to$H$\times$1) \\
+    \id{cudaFree} (3 calls)      & 3\,898\,$\mu$s \\
+    \id{cudaDeviceSynchronize}   & 467\,$\mu$s \\
+    \id{cudaLaunchKernel}        & 105\,$\mu$s \quad(host-side dispatch overhead) \\
+    \id{cudaEventRecord} (2)     & 12\,$\mu$s \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Kernel execution time from nsys (\id{multiply32\_ofast}, $N = 16{,}777{,}216$)}
+  \begin{tabular}{lr}
+    \toprule
+    \textbf{Kernel} & \textbf{Duration} \\
+    \midrule
+    \id{multiply(const int *, const int *, int *, int)} & 468\,928\,ns (0.469\,ms) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The \id{cudaMalloc} calls dominate the API trace ($168$\,ms) due to the one-time cost of initializing the device memory allocator. \id{cudaMemcpy} takes $4.5$\,ms to transfer data over the interconnect. The actual kernel duration is $469$\,$\mu$s. This confirms the previously mentioned discrepancy where the \id{cudaEvent} timing ($\sim$531\,$\mu$s) included the host-to-device round-trip overhead introduced by placing the stop event after synchronization.
+
+\subsection{Comparing the SIMD kernel against the baseline}
+
+The packed Q15 SIMD kernel packs two Q15 \id{int16} values into each \id{int32} element, halving the required grid size to $N/2$:
+
+\begin{table}[H]
+  \centering
+  \caption{Kernel execution time --- baseline vs.\ packed SIMD (nsys, $N = 16{,}777{,}216$)}
+  \begin{tabular}{lrr}
+    \toprule
+    \textbf{Kernel} & \textbf{Duration} & \textbf{Grid size} \\
+    \midrule
+    \id{multiply} (int32 baseline) & 468\,928\,ns (0.469\,ms) & 65\,536 blocks \\
+    \id{multiplyFixedPointSIMD} & 239\,872\,ns (0.240\,ms) & 32\,768 blocks \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+This yields $1.95\times$ speedup over the baseline. Since the kernel is memory-bandwidth bound, the performance scales almost exactly with the data volume (halving the memory traffic doubles the speed).
+
+Repeated \id{cudaEvent} timings confirm this scaling:
+
+\begin{table}[H]
+  \centering
+  \caption{Repeat measurements --- baseline vs.\ packed SIMD (cudaEvent, 5 runs)}
+  \begin{tabular}{lrrrr}
+    \toprule
+    \textbf{Mode} & \textbf{GPU mean (ms)} & \textbf{GPU std (ms)}
+                  & \textbf{CPU mean (ms)} & \textbf{CPU std (ms)} \\
+    \midrule
+    baseline & 0.538 & 0.007 & 19.329 & 0.033 \\
+    SIMD     & 0.318 & 0.003 &  9.267 & 0.183 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The CPU time also halves. The CPU reference for the SIMD variant is a Q15 loop that processes 16-bit values instead of 32-bit values, allowing the compiler's auto-vectorization to process twice as many elements per cycle. Consequently, the overall speedup ratio between the GPU and CPU remains consistent.
+
+\subsection{Nsight Compute (\texttt{ncu})}
+
+To analyze hardware utilization during the launch-overhead dominated regime, I profiled a small workload ($N=1024$) using \texttt{ncu}:
+\begin{lstlisting}[language=bash]
+sudo ncu --clock-control none --set full ./multiply32_ofast 1024 256 baseline
+\end{lstlisting}
+
+\begin{table}[H]
+  \centering
+  \caption{Selected \texttt{ncu} metrics --- \id{multiply}, $N = 1{,}024$}
+  \begin{tabular}{llp{6.5cm}}
+    \toprule
+    \textbf{Metric} & \textbf{Value} & \textbf{Notes} \\
+    \midrule
+    Kernel duration           & 1.82\,$\mu$s   & Tiny workload of just 4 blocks for 16 SMs \\
+    Achieved occupancy        & 12.36\%        & 4 blocks dispatched with 12 SMs idle \\
+    Achieved active warps/SM  & 7.91           & Theoretical maximum is 64 \\
+    Memory throughput         & 6.04\,GB/s     & 0.98\% of peak \\
+    Scheduler \emph{No Eligible} & 97.04\%     & Warps stalled on memory latency \\
+    Warp cycles / instruction & 52.14          & 25 cycles stalled on L1TEX miss \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+At $N=1024$ with 256 threads/block, only 4 blocks are launched across the available SMs, leaving the GPU highly underutilized. Occupancy drops to 12.36\%, and the scheduler remains idle 97.04\% of the time waiting on memory due to insufficient resident warps. Consequently, the memory throughput is under 1\% of its peak. This confirms that the constant 0.09\,ms duration observed at small $N$ is driven by idle hardware and launch overhead.
+
+\section{Advanced Section: \texttt{q15\_half2.cu}}
+
+The SM90 architecture deprecates legacy packed-integer intrinsics (such as \texttt{vmad.s16.s16.s32}). Instead, the Q15 multiply is mapped to IEEE half-precision via the \id{\_\_half2} type and \id{\_\_hfma2} instruction. 
+
+\subsection{\texttt{\_\_half2} implementation}
+
+As established in Assignment 1, mapping normalized Q15 integers to FP16 arithmetic provides adequate precision and dynamic range. Pairs of normalized Q15 values are packed into a single 32-bit \id{\_\_half2} register, enabling the \id{\_\_hfma2} instruction to compute two FP16 multiplications per clock. While not bit-exact like true Q15 arithmetic, the performance characteristics are equivalent.
+
+\subsection{Kernels and what I timed}
+
+The pipeline splits into two kernels with very different jobs. The first converts Q15 \id{int16} data into the packed FP16 format:
+
+\begin{lstlisting}[language=CUDA]
+__global__ void q15_to_half2(const int16_t *in, __half2 *out, int N) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (2*i + 1 < N) {
+        const float scale = 1.0f / 32768.0f;
+        out[i] = __floats2half2_rn(in[2*i] * scale, in[2*i+1] * scale);
+    }
+}
+\end{lstlisting}
+
+Each thread reads two consecutive \id{int16} values, scales them to floats, and packs them via \id{\_\_floats2half2\_rn} (round-to-nearest). Because each thread processes two elements, the grid is sized for $N_\text{half2} = N/2$.
+
+The second kernel performs the packed multiplication:
+
+\begin{lstlisting}[language=CUDA]
+__global__ void multiply_half2(
+    const __half2 *a, const __half2 *b, __half2 *c, int N_half2) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < N_half2)
+        c[i] = __hfma2(a[i], b[i], __float2half2_rn(0.0f));
+}
+\end{lstlisting}
+
+The \id{\_\_hfma2(a, b, c)} instruction computes $a \times b + c$ across both halves of the packed register. Passing zero as the third argument achieves pure multiplication without additional hardware cost.
+
+To perform a fair comparison against the \id{int32} baseline, the pipeline is divided into three timed regions: the \emph{full pipeline} (two conversions and the multiply), \emph{conversion only} (isolating the data formatting cost), and \emph{multiply only} (\id{multiply\_half2} on pre-converted buffers).
+
+\subsection{Correctness}
+
+Because the FP16 multiply is not bit-exact, the output is validated against a CPU \id{float} reference computing $(a_i / 32768)(b_i / 32768)$. With FP16's machine epsilon at roughly $9.77 \times 10^{-4}$, a tolerance of $10^{-3}$ provides an appropriate error bound.
+
+\begin{lstlisting}[language={}]
+N=16777216, 256 threads:
+Validation: PASS (max_err=6.46e-04, tol=1.00e-03)
+\end{lstlisting}
+The maximum error falls within one FP16 ULP, verifying the implementation's correctness.
+
+\subsection{Thread-count sweep}
+
+I sweep the thread count per block identically for the \id{\_\_half2} multiply at $N=16{,}777{,}216$, separating the timings for each of the three regions.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plot_half2_thread_sweep.png}
+  \caption{Speedup of half2 pipeline over CPU float reference vs.\ threads/block ($N = 16{,}777{,}216$).}
+  \label{fig:half2_threads}
+\end{figure}
+
+\textit{128 threads/block} remains the optimal configuration. I observe that the speedup curve perfectly mirrors the \id{int32} baseline (showing starvation at lower thread counts and mild register pressure at higher counts). This consistency led me to conclude that occupancy is driven primarily by the hardware partition rather than the specific streaming kernel being executed.
+
+\subsection{Problem-size sweep and the CPU-baseline footnote}
+
+For the $N$ sweep, the launch configuration is fixed at 256 threads/block to maintain consistency with the \id{int32} baseline measurements.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plot_half2_n_sweep.png}
+  \caption{half2 pipeline vs.\ CPU float --- time vs.\ $N$
+           (256 threads/block, log--log scale).}
+  \label{fig:half2_n_sweep}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{../results/plot_half2_speedup.png}
+  \caption{Speedup of half2 pipeline stages vs.\ CPU float reference, as a function of $N$.}
+  \label{fig:half2_speedup}
+\end{figure}
+
+
+
+The scaling behavior follows the baseline (launch-overhead dominance at low $N$, linear scaling at high $N$). However, the \id{multiply\_half2} kernel crosses the CPU reference much earlier ($N \approx 16{,}384$ compared to $N \approx 262{,}144$). This is because the CPU baseline here is a float loop ($\sim$9.6\,ms at $N=16$M) rather than an \id{int32} loop ($\sim$19\,ms). The \emph{full} pipeline, conversely, crosses over later ($N \approx 262{,}144$) due to the overhead of the two conversion kernels, which raises the minimum latency floor to $\sim$0.11\,ms.
+
+\subsection{Repeats and a head-to-head against the int32 baseline}
+
+\begin{table}[H]
+  \centering
+  \caption{5-run repeat measurements --- \texttt{q15\_half2}, $N = 16{,}777{,}216$, 256 threads/block}
+  \begin{tabular}{lrr}
+    \toprule
+    \textbf{Timed region} & \textbf{Mean (ms)} & \textbf{Std (ms)} \\
+    \midrule
+    Full pipeline (conv + conv + mul) & 0.684 & 0.002 \\
+    Conversion only (conv + conv)     & 0.383 & 0.001 \\
+    Multiply only (\id{multiply\_half2}) & 0.229 & 0.001 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The breakdown reveals that data conversion accounts for $56\%$ ($0.383$\,ms) of the total runtime, while the multiplication itself takes only $34\%$ ($0.229$\,ms). This makes \id{\_\_half2} highly advantageous if data natively resides in FP16, but introduces substantial overhead if conversion is necessary at runtime.
+
+A head-to-head comparison of \texttt{nsys}-measured kernel durations summarizes the performance of all implementations:
+
+\begin{table}[H]
+  \centering
+  \caption{Head-to-head kernel comparison --- nsys, $N = 16{,}777{,}216$}
+  \begin{tabular}{lrr}
+    \toprule
+    \textbf{Kernel} & \textbf{nsys duration} & \textbf{vs.\ int32 baseline} \\
+    \midrule
+    \id{multiply} (int32 baseline)       & 468\,928\,ns & ---              \\
+    \id{multiplyFixedPointSIMD} (Q15)    & 239\,872\,ns & $1.96\times$ faster \\
+    \id{multiply\_half2} (FP16)          & 238\,928\,ns & $1.96\times$ faster \\
+    \id{q15\_to\_half2} (per call)       & 206\,056\,ns & ---              \\
+    Half2 full pipeline ($2\times$conv + mul) & $\sim$651\,040\,ns & $0.72\times$ (slower) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The \id{multiply\_half2} (238\,928\,ns) and \id{multiplyFixedPointSIMD} (239\,872\,ns) kernels deliver nearly identical performance. Because both kernels are bound by memory bandwidth and stream $96$\,MB per launch, their throughput is dictated entirely by data volume rather than arithmetic complexity. The choice between Q15 SIMD and \id{\_\_half2} is governed by precision requirements and implementation convenience, not execution speed.
+
+However, the full \id{\_\_half2} pipeline is \textit{39\% slower} than the \id{int32} baseline when factoring in conversion from Q15. The two conversion kernels add $412$\,$\mu$s of latency by streaming an additional $128$\,MB. These conversion kernels also achieve lower effective bandwidth ($\sim$$325$\,GB/s) compared to the multiply ($\sim$$420$\,GB/s), possibly due to the less efficient coalescing of \id{int16} loads.
+
+\section{Conclusion}
+
+The primary bottleneck for this workload is memory bandwidth. The \id{int32} baseline hits a bandwidth ceiling of $\sim$$429$\,GB/s on the allocated SMs. Consequently, both packed kernels (Q15 SIMD and FP16 \id{\_\_half2}) achieve a $\sim$$1.96\times$ speedup entirely by halving the data footprint. However, if input data is not natively packed, the memory overhead of formatting completely erases these gains, making the raw \id{int32} baseline strictly superior for single-shot operations.
+
+Finally, GPU acceleration only becomes viable at scale. For $N \le 260{,}000$, launch overhead dominates and the CPU wins. For larger arrays, the GPU dominates, requiring 128 threads/block for optimal SM occupancy and delivering up to a \textbf{$39.6\times$} speedup at $N = 33{,}554{,}432$.
+
+\end{document}

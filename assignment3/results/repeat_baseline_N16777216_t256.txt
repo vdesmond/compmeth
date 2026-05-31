@@ -1,0 +1,35 @@
+### baseline iter 1
+Running mode=baseline with N=16777216, threadsPerBlock=256, numBlocks=65536
+Validation: PASS
+GPU elapsed time: 0.532544 ms
+CPU elapsed time: 19.380058 ms
+Speedup (CPU/GPU): 36.391
+
+### baseline iter 2
+Running mode=baseline with N=16777216, threadsPerBlock=256, numBlocks=65536
+Validation: PASS
+GPU elapsed time: 0.551488 ms
+CPU elapsed time: 19.285913 ms
+Speedup (CPU/GPU): 34.971
+
+### baseline iter 3
+Running mode=baseline with N=16777216, threadsPerBlock=256, numBlocks=65536
+Validation: PASS
+GPU elapsed time: 0.537472 ms
+CPU elapsed time: 19.308569 ms
+Speedup (CPU/GPU): 35.925
+
+### baseline iter 4
+Running mode=baseline with N=16777216, threadsPerBlock=256, numBlocks=65536
+Validation: PASS
+GPU elapsed time: 0.532160 ms
+CPU elapsed time: 19.319323 ms
+Speedup (CPU/GPU): 36.304
+
+### baseline iter 5
+Running mode=baseline with N=16777216, threadsPerBlock=256, numBlocks=65536
+Validation: PASS
+GPU elapsed time: 0.533856 ms
+CPU elapsed time: 19.352026 ms
+Speedup (CPU/GPU): 36.250
+

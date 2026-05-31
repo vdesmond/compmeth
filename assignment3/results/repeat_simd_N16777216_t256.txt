@@ -1,0 +1,35 @@
+### simd iter 1
+Running mode=simd with N=16777216 (packedN=8388608), threadsPerBlock=256, numBlocks=32768
+Validation: PASS
+GPU elapsed time: 0.322944 ms
+CPU elapsed time: 9.320125 ms
+Speedup (CPU/GPU): 28.860
+
+### simd iter 2
+Running mode=simd with N=16777216 (packedN=8388608), threadsPerBlock=256, numBlocks=32768
+Validation: PASS
+GPU elapsed time: 0.318336 ms
+CPU elapsed time: 9.507677 ms
+Speedup (CPU/GPU): 29.867
+
+### simd iter 3
+Running mode=simd with N=16777216 (packedN=8388608), threadsPerBlock=256, numBlocks=32768
+Validation: PASS
+GPU elapsed time: 0.313120 ms
+CPU elapsed time: 9.260637 ms
+Speedup (CPU/GPU): 29.575
+
+### simd iter 4
+Running mode=simd with N=16777216 (packedN=8388608), threadsPerBlock=256, numBlocks=32768
+Validation: PASS
+GPU elapsed time: 0.320768 ms
+CPU elapsed time: 8.943741 ms
+Speedup (CPU/GPU): 27.882
+
+### simd iter 5
+Running mode=simd with N=16777216 (packedN=8388608), threadsPerBlock=256, numBlocks=32768
+Validation: PASS
+GPU elapsed time: 0.316704 ms
+CPU elapsed time: 9.304317 ms
+Speedup (CPU/GPU): 29.379
+

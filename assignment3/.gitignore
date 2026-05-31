@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# Compiled CUDA binaries
+src/hello
+src/multiply32
+src/multiply32_o0
+src/multiply32_ofast
+src/q15_half2
+
+# LaTeX build artifacts
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.synctex.gz
+report/*.fls
+report/*.fdb_latexmk
+
+# Jupyter
+*.ipynb_checkpoints/
+
+# Scratch
+*.tmp
+temp_*.txt
+untitled*

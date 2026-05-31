@@ -1,0 +1,5 @@
+Running mode=baseline with N=16384, threadsPerBlock=256, numBlocks=64
+Validation: PASS
+GPU elapsed time: 0.085856 ms
+CPU elapsed time: 0.003680 ms
+Speedup (CPU/GPU): 0.043

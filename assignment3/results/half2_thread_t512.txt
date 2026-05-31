@@ -1,0 +1,8 @@
+Running q15_half2: N=16777216 (N_half2=8388608), threadsPerBlock=512, numBlocks=16384
+Validation: PASS (max_err=6.46e-04, tol=1.00e-03)
+GPU full pipeline time (conv+conv+mul): 0.746112 ms
+GPU conversion-only time (conv+conv):   0.413056 ms
+GPU multiply_half2 only time:           0.247392 ms
+CPU float reference time:               9.993984 ms
+Speedup full-pipeline vs CPU:           13.395
+Speedup multiply-only vs CPU:           40.397
